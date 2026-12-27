@@ -313,14 +313,9 @@ app.all("/mcp", authenticate, async (req, res) => {
 
 app.use((_req, res) => res.status(404).json({ error: "Not found" }));
 
-const httpServer = app.listen(PORT, HOST, async () => {
-  try {
-    await initializeDatabase();
-    console.log(`WRIST Agent Bridge listening on http://${HOST}:${PORT}/mcp`);
-  } catch (error) {
-    console.error("Database initialization failed:", error);
-    process.exit(1);
-  }
+await initializeDatabase();
+const httpServer = app.listen(PORT, HOST, () => {
+  console.log(`WRIST Agent Bridge listening on http://${HOST}:${PORT}/mcp`);
 });
 
 async function shutdown(signal: string) {
