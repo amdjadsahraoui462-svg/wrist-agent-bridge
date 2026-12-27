@@ -13,19 +13,29 @@ if (!DATABASE_URL) throw new Error("DATABASE_URL is required");
 
 type Agent = { id: string; token: string };
 function loadAgents(): Agent[] {
+  const raw = process.env.AGENT_TOKENS;
   let parsed: unknown;
-  try { parsed = JSON.parse(process.env.AGENT_TOKENS ?? "{}"); }
-  catch { throw new Error("AGENT_TOKENS must be valid JSON"); }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("AGENT_TOKENS must be a JSON object of agent IDs to tokens");
-  }
-  const agents = Object.entries(parsed as Record<string, unknown>).map(([id, token]) => {
-    if (!/^[a-zA-Z0-9_-]{2,40}$/.test(id) || typeof token !== "string" || token.length < 32) {
-      throw new Error("Each agent ID must be 2-40 safe characters and each token at least 32 characters");
+  if (raw) {
+    try { parsed = JSON.parse(raw); }
+    catch { throw new Error("AGENT_TOKENS must be valid JSON"); }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("AGENT_TOKENS must be a JSON object of agent IDs to tokens");
     }
-    return { id, token };
-  });
-  if (agents.length < 2) throw new Error("Configure at least two agents in AGENT_TOKENS");
+  } else {
+    parsed = {
+      claude: process.env.CLAUDE_AGENT_TOKEN,
+      openai: process.env.OPENAI_AGENT_TOKEN
+    };
+  }
+  const agents = Object.entries(parsed as Record<string, unknown>)
+    .filter(([, token]) => token !== undefined && token !== "")
+    .map(([id, token]) => {
+      if (!/^[a-zA-Z0-9_-]{2,40}$/.test(id) || typeof token !== "string" || token.length < 32) {
+        throw new Error("Each agent ID must be 2-40 safe characters and each token at least 32 characters");
+      }
+      return { id, token };
+    });
+  if (agents.length < 2) throw new Error("Configure at least two agents using AGENT_TOKENS or the per-agent token variables");
   if (new Set(agents.map(a => a.token)).size !== agents.length) throw new Error("Each agent must have a unique token");
   return agents;
 }
