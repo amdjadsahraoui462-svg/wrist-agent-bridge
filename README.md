@@ -97,7 +97,7 @@ Use the token matching that agent's configured ID. Client setup differs: the cli
 
 ## Project status
 
-Initial server foundation committed. It still requires dependency installation, successful build/CI verification, database provisioning, deployment, and end-to-end tests with the actual Claude and OpenAI MCP clients. A GitHub commit alone does not mean the service is deployed or production-ready.
+Initial server foundation committed. Continuous integration runs dependency installation, strict TypeScript checks, and a production build on pushes to the main branch. It still requires dependency installation, successful build/CI verification, database provisioning, deployment, and end-to-end tests with the actual Claude and OpenAI MCP clients. A GitHub commit alone does not mean the service is deployed or production-ready.
 
 ## License
 
