@@ -1,0 +1,333 @@
+import "dotenv/config";
+import { timingSafeEqual } from "node:crypto";
+import express, { type Request, type Response, type NextFunction } from "express";
+import { Pool } from "pg";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { z } from "zod";
+
+const PORT = Number(process.env.PORT ?? 3000);
+const HOST = process.env.HOST ?? "0.0.0.0";
+const DATABASE_URL = process.env.DATABASE_URL;
+if (!DATABASE_URL) throw new Error("DATABASE_URL is required");
+
+type Agent = { id: string; token: string };
+function loadAgents(): Agent[] {
+  let parsed: unknown;
+  try { parsed = JSON.parse(process.env.AGENT_TOKENS ?? "{}"); }
+  catch { throw new Error("AGENT_TOKENS must be valid JSON"); }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("AGENT_TOKENS must be a JSON object of agent IDs to tokens");
+  }
+  const agents = Object.entries(parsed as Record<string, unknown>).map(([id, token]) => {
+    if (!/^[a-zA-Z0-9_-]{2,40}$/.test(id) || typeof token !== "string" || token.length < 32) {
+      throw new Error("Each agent ID must be 2-40 safe characters and each token at least 32 characters");
+    }
+    return { id, token };
+  });
+  if (agents.length < 2) throw new Error("Configure at least two agents in AGENT_TOKENS");
+  if (new Set(agents.map(a => a.token)).size !== agents.length) throw new Error("Each agent must have a unique token");
+  return agents;
+}
+const agents = loadAgents();
+const pool = new Pool({
+  connectionString: DATABASE_URL,
+  ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: true } : undefined,
+  max: 10,
+  idleTimeoutMillis: 30_000,
+  connectionTimeoutMillis: 10_000
+});
+
+async function initializeDatabase() {
+  const fs = await import("node:fs/promises");
+  const schema = await fs.readFile(new URL("../db/schema.sql", import.meta.url), "utf8");
+  await pool.query(schema);
+  for (const agent of agents) {
+    await pool.query(
+      "INSERT INTO agents(id, display_name) VALUES($1,$2) ON CONFLICT(id) DO NOTHING",
+      [agent.id, agent.id]
+    );
+  }
+}
+
+function authenticate(req: Request, res: Response, next: NextFunction) {
+  const header = req.header("authorization") ?? "";
+  const match = /^Bearer (.+)$/i.exec(header);
+  if (!match) return res.status(401).json({ error: "Bearer token required" });
+  const supplied = Buffer.from(match[1]!, "utf8");
+  const agent = agents.find(candidate => {
+    const expected = Buffer.from(candidate.token, "utf8");
+    return supplied.length === expected.length && timingSafeEqual(supplied, expected);
+  });
+  if (!agent) return res.status(401).json({ error: "Invalid agent credentials" });
+  res.locals.agent = agent.id as string;
+  void pool.query("UPDATE agents SET last_seen_at=NOW() WHERE id=$1", [agent.id]).catch(() => {});
+  next();
+}
+
+const app = express();
+app.disable("x-powered-by");
+app.use(express.json({ limit: "256kb" }));
+
+app.get("/", (_req, res) => res.json({
+  name: "WRIST Agent Bridge",
+  organization: "VOLQ",
+  status: "online",
+  protocol: "MCP Streamable HTTP",
+  endpoint: "/mcp",
+  health: "/healthz"
+}));
+app.get("/healthz", async (_req, res) => {
+  try {
+    await pool.query("SELECT 1");
+    res.json({ status: "ok", database: "connected" });
+  } catch {
+    res.status(503).json({ status: "degraded", database: "unavailable" });
+  }
+});
+
+function jsonResult(value: unknown) {
+  return { content: [{ type: "text" as const, text: JSON.stringify(value) }] };
+}
+function errorResult(message: string) {
+  return { content: [{ type: "text" as const, text: message }], isError: true };
+}
+
+function createMcpServer(agentId: string) {
+  const server = new McpServer({ name: "wrist-agent-bridge", version: "0.1.0" });
+
+  server.registerTool("list_agents", {
+    description: "List the other registered agents that can collaborate through WRIST. Never returns credentials."
+  }, async () => {
+    const result = await pool.query(
+      "SELECT id, display_name, last_seen_at FROM agents WHERE id <> $1 ORDER BY id",
+      [agentId]
+    );
+    return jsonResult({ agents: result.rows });
+  });
+
+  server.registerTool("send_message", {
+    description: "Send a persistent message to another agent, or use recipient_id='*' for a broadcast to all other agents.",
+    inputSchema: {
+      recipient_id: z.string().min(1).max(40),
+      topic: z.string().min(1).max(80).default("general"),
+      body: z.string().min(1).max(12000)
+    }
+  }, async ({ recipient_id, topic, body }) => {
+    if (recipient_id !== "*" && recipient_id === agentId) return errorResult("Cannot send a message to yourself");
+    if (recipient_id !== "*" && !agents.some(a => a.id === recipient_id)) return errorResult("Unknown recipient agent");
+    const recipient = recipient_id === "*" ? null : recipient_id;
+    const result = await pool.query(
+      "INSERT INTO messages(sender_id,recipient_id,topic,body) VALUES($1,$2,$3,$4) RETURNING id,created_at",
+      [agentId, recipient, topic, body]
+    );
+    return jsonResult({ sent: true, message: result.rows[0] });
+  });
+
+  server.registerTool("receive_messages", {
+    description: "Read messages addressed to this agent and broadcasts from other agents. Use after to fetch messages newer than an ISO timestamp.",
+    inputSchema: {
+      after: z.string().datetime().optional(),
+      limit: z.number().int().min(1).max(100).default(25),
+      mark_read: z.boolean().default(false)
+    }
+  }, async ({ after, limit, mark_read }) => {
+    const values: unknown[] = [agentId];
+    let afterSql = "";
+    if (after) { values.push(after); afterSql = " AND created_at > $2"; }
+    values.push(limit);
+    const result = await pool.query(
+      `SELECT id,sender_id,recipient_id,topic,body,created_at,read_at
+       FROM messages
+       WHERE (recipient_id=$1 OR recipient_id IS NULL) AND sender_id <> $1 ${afterSql}
+       ORDER BY created_at ASC LIMIT $${values.length}`,
+      values
+    );
+    if (mark_read && result.rows.length) {
+      await pool.query("UPDATE messages SET read_at=NOW() WHERE id = ANY($1::uuid[]) AND recipient_id=$2",
+        [result.rows.map(r => r.id), agentId]);
+    }
+    return jsonResult({ messages: result.rows, count: result.rows.length });
+  });
+
+  server.registerTool("delegate_task", {
+    description: "Create a persistent task for another registered agent.",
+    inputSchema: {
+      assigned_to: z.string().min(2).max(40),
+      title: z.string().min(1).max(180),
+      description: z.string().min(1).max(12000),
+      priority: z.enum(["low","normal","high","urgent"]).default("normal")
+    }
+  }, async ({ assigned_to, title, description, priority }) => {
+    if (assigned_to === agentId) return errorResult("Use your own workflow; tasks must be assigned to another agent");
+    if (!agents.some(a => a.id === assigned_to)) return errorResult("Unknown target agent");
+    const result = await pool.query(
+      `INSERT INTO tasks(created_by,assigned_to,title,description,priority)
+       VALUES($1,$2,$3,$4,$5) RETURNING id,status,created_at`,
+      [agentId, assigned_to, title, description, priority]
+    );
+    await pool.query(
+      "INSERT INTO messages(sender_id,recipient_id,topic,body) VALUES($1,$2,'task.assigned',$3)",
+      [agentId, assigned_to, JSON.stringify({ task_id: result.rows[0].id, title })]
+    );
+    return jsonResult({ created: true, task: result.rows[0] });
+  });
+
+  server.registerTool("get_task_status", {
+    description: "Get tasks assigned to this agent or created by this agent. Optionally filter by task ID.",
+    inputSchema: {
+      task_id: z.string().uuid().optional(),
+      status: z.enum(["pending","accepted","in_progress","blocked","completed","cancelled"]).optional(),
+      limit: z.number().int().min(1).max(100).default(25)
+    }
+  }, async ({ task_id, status, limit }) => {
+    const clauses = ["(assigned_to=$1 OR created_by=$1)"];
+    const values: unknown[] = [agentId];
+    if (task_id) { values.push(task_id); clauses.push(`id=$${values.length}`); }
+    if (status) { values.push(status); clauses.push(`status=$${values.length}`); }
+    values.push(limit);
+    const result = await pool.query(
+      `SELECT id,created_by,assigned_to,title,description,status,priority,result,created_at,updated_at
+       FROM tasks WHERE ${clauses.join(" AND ")} ORDER BY updated_at DESC LIMIT $${values.length}`,
+      values
+    );
+    return jsonResult({ tasks: result.rows, count: result.rows.length });
+  });
+
+  server.registerTool("update_task_status", {
+    description: "Update a task assigned to this agent. Completed tasks may include a result summary.",
+    inputSchema: {
+      task_id: z.string().uuid(),
+      status: z.enum(["accepted","in_progress","blocked","completed","cancelled"]),
+      result: z.string().max(12000).optional()
+    }
+  }, async ({ task_id, status, result: taskResult }) => {
+    const result = await pool.query(
+      `UPDATE tasks SET status=$1,result=COALESCE($2,result),updated_at=NOW()
+       WHERE id=$3 AND assigned_to=$4
+       RETURNING id,status,result,updated_at`,
+      [status, taskResult ?? null, task_id, agentId]
+    );
+    if (!result.rowCount) return errorResult("Task not found or not assigned to this agent");
+    return jsonResult({ updated: true, task: result.rows[0] });
+  });
+
+  server.registerTool("share_context", {
+    description: "Save or replace a named project context entry shared with all authenticated agents.",
+    inputSchema: {
+      project: z.string().min(1).max(100),
+      context_key: z.string().min(1).max(120),
+      content: z.string().min(1).max(20000)
+    }
+  }, async ({ project, context_key, content }) => {
+    const result = await pool.query(
+      `INSERT INTO context_entries(project,context_key,content,created_by)
+       VALUES($1,$2,$3,$4)
+       ON CONFLICT(project,context_key) DO UPDATE
+       SET content=EXCLUDED.content,created_by=EXCLUDED.created_by,updated_at=NOW()
+       RETURNING id,project,context_key,created_by,updated_at`,
+      [project, context_key, content, agentId]
+    );
+    return jsonResult({ saved: true, entry: result.rows[0] });
+  });
+
+  server.registerTool("search_context", {
+    description: "Read shared project context. Provide a project and optionally a key to retrieve one entry.",
+    inputSchema: {
+      project: z.string().min(1).max(100),
+      context_key: z.string().min(1).max(120).optional(),
+      limit: z.number().int().min(1).max(100).default(30)
+    }
+  }, async ({ project, context_key, limit }) => {
+    const result = context_key
+      ? await pool.query("SELECT project,context_key,content,created_by,updated_at FROM context_entries WHERE project=$1 AND context_key=$2", [project, context_key])
+      : await pool.query("SELECT project,context_key,content,created_by,updated_at FROM context_entries WHERE project=$1 ORDER BY updated_at DESC LIMIT $2", [project, limit]);
+    return jsonResult({ entries: result.rows, count: result.rows.length });
+  });
+
+  server.registerTool("request_review", {
+    description: "Send code, a design, or a technical decision to another agent for review.",
+    inputSchema: {
+      reviewer_id: z.string().min(2).max(40),
+      title: z.string().min(1).max(180),
+      content: z.string().min(1).max(20000)
+    }
+  }, async ({ reviewer_id, title, content }) => {
+    if (reviewer_id === agentId || !agents.some(a => a.id === reviewer_id)) return errorResult("Choose another registered agent as reviewer");
+    const result = await pool.query(
+      "INSERT INTO review_requests(requested_by,reviewer_id,title,content) VALUES($1,$2,$3,$4) RETURNING id,status,created_at",
+      [agentId, reviewer_id, title, content]
+    );
+    await pool.query(
+      "INSERT INTO messages(sender_id,recipient_id,topic,body) VALUES($1,$2,'review.requested',$3)",
+      [agentId, reviewer_id, JSON.stringify({ review_id: result.rows[0].id, title })]
+    );
+    return jsonResult({ requested: true, review: result.rows[0] });
+  });
+
+  server.registerTool("respond_to_review", {
+    description: "Respond to a review request assigned to this agent.",
+    inputSchema: {
+      review_id: z.string().uuid(),
+      status: z.enum(["approved","changes_requested","commented"]),
+      response: z.string().min(1).max(12000)
+    }
+  }, async ({ review_id, status, response }) => {
+    const result = await pool.query(
+      `UPDATE review_requests SET status=$1,response=$2,updated_at=NOW()
+       WHERE id=$3 AND reviewer_id=$4 RETURNING id,status,response,updated_at`,
+      [status, response, review_id, agentId]
+    );
+    if (!result.rowCount) return errorResult("Review not found or not assigned to this agent");
+    return jsonResult({ responded: true, review: result.rows[0] });
+  });
+
+  server.registerTool("list_reviews", {
+    description: "List review requests sent to this agent or created by this agent.",
+    inputSchema: { limit: z.number().int().min(1).max(100).default(25) }
+  }, async ({ limit }) => {
+    const result = await pool.query(
+      `SELECT id,requested_by,reviewer_id,title,content,status,response,created_at,updated_at
+       FROM review_requests WHERE requested_by=$1 OR reviewer_id=$1
+       ORDER BY created_at DESC LIMIT $2`,
+      [agentId, limit]
+    );
+    return jsonResult({ reviews: result.rows, count: result.rows.length });
+  });
+
+  return server;
+}
+
+app.all("/mcp", authenticate, async (req, res) => {
+  const server = createMcpServer(String(res.locals.agent));
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+  res.on("close", () => { void transport.close(); void server.close(); });
+  try {
+    await server.connect(transport);
+    await transport.handleRequest(req, res, req.body);
+  } catch (error) {
+    console.error("MCP request failed:", error);
+    if (!res.headersSent) res.status(500).json({ error: "MCP request failed" });
+  }
+});
+
+app.use((_req, res) => res.status(404).json({ error: "Not found" }));
+
+const httpServer = app.listen(PORT, HOST, async () => {
+  try {
+    await initializeDatabase();
+    console.log(`WRIST Agent Bridge listening on http://${HOST}:${PORT}/mcp`);
+  } catch (error) {
+    console.error("Database initialization failed:", error);
+    process.exit(1);
+  }
+});
+
+async function shutdown(signal: string) {
+  console.log(`${signal} received; shutting down`);
+  httpServer.close();
+  await pool.end();
+  process.exit(0);
+}
+process.on("SIGINT", () => void shutdown("SIGINT"));
+process.on("SIGTERM", () => void shutdown("SIGTERM"));
