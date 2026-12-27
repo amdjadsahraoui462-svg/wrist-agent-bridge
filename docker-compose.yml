@@ -1,0 +1,35 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: wrist_bridge
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-this-local-password}
+    ports:
+      - "5432:5432"
+    volumes:
+      - wrist_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d wrist_bridge"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  wrist-bridge:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PORT: 3000
+      HOST: 0.0.0.0
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/wrist_bridge
+      DATABASE_SSL: "false"
+      AGENT_TOKENS: ${AGENT_TOKENS}
+    ports:
+      - "3000:3000"
+
+volumes:
+  wrist_postgres_data:
