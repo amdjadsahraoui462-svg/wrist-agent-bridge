@@ -14,5 +14,7 @@ services:
         value: "false"
       - key: DATABASE_URL
         sync: false
-      - key: AGENT_TOKENS
-        sync: false
+      - key: CLAUDE_AGENT_TOKEN
+        generateValue: true
+      - key: OPENAI_AGENT_TOKEN
+        generateValue: true
