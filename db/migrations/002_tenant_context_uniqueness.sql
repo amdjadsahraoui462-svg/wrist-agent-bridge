@@ -15,7 +15,7 @@ BEGIN
        AND t.relname = 'context_entries'
        AND c.contype = 'u'
        AND (
-         SELECT array_agg(a.attname ORDER BY a.attname)
+         SELECT array_agg(a.attname::text ORDER BY a.attname::text)
            FROM unnest(c.conkey) AS key(attnum)
            JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = key.attnum
        ) = ARRAY['context_key','project']::text[]
