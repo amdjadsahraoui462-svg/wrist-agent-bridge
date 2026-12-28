@@ -31,10 +31,16 @@ async function main() {
     if (days !== null && (!Number.isInteger(days) || days < 1 || days > 365)) {
       throw new Error("--expires-days must be an integer from 1 to 365");
     }
-    const scopes = (option("scopes") ?? "messages:read,messages:write,tasks:read,tasks:write")
+    const allowedScopes = new Set([
+      "agents:read", "messages:read", "messages:write",
+      "tasks:read", "tasks:write", "context:read", "context:write",
+      "reviews:read", "reviews:write", "github:read", "github:write"
+    ]);
+    const scopes = (option("scopes") ?? [...allowedScopes].join(","))
       .split(",").map(value => value.trim()).filter(Boolean);
-    if (!scopes.length || scopes.some(scope => !/^[a-z][a-z0-9:_-]{1,63}$/.test(scope))) {
-      throw new Error("Invalid scopes list");
+    if (!scopes.length || new Set(scopes).size !== scopes.length ||
+        scopes.some(scope => scope !== "*" && !allowedScopes.has(scope))) {
+      throw new Error(`Invalid scopes list. Allowed scopes: ${[...allowedScopes].join(",")}`);
     }
 
     const agent = await pool.query("SELECT id FROM agents WHERE id=$1", [agentId]);
