@@ -24,7 +24,7 @@ async function main() {
   if (command === "issue") {
     const agentId = option("agent");
     if (!agentId || !/^[a-zA-Z0-9_-]{2,40}$/.test(agentId)) {
-      throw new Error("Usage: npm run credentials -- issue --agent=AGENT_ID [--expires-days=30] [--scopes=messages:read,messages:write]");
+      throw new Error("Usage: npm run credentials -- issue --agent=AGENT_ID [--expires-days=30] [--scopes=agents:read,messages:read,messages:write,tasks:read,tasks:write,context:read,context:write,reviews:read,reviews:write,github:read,github:write]");
     }
     const daysRaw = option("expires-days");
     const days = daysRaw === undefined ? null : Number(daysRaw);
@@ -39,7 +39,7 @@ async function main() {
     const scopes = (option("scopes") ?? [...allowedScopes].join(","))
       .split(",").map(value => value.trim()).filter(Boolean);
     if (!scopes.length || new Set(scopes).size !== scopes.length ||
-        scopes.some(scope => scope !== "*" && !allowedScopes.has(scope))) {
+        scopes.some(scope => scope !== "*" && !allowedScopes.has(scope)) || (scopes.includes("*") && scopes.length !== 1)) {
       throw new Error(`Invalid scopes list. Allowed scopes: ${[...allowedScopes].join(",")}`);
     }
 
