@@ -131,13 +131,18 @@ async function agentExists(agentId: string, scope: TenantScope): Promise<boolean
   return agents.some(agent => agent.id === agentId);
 }
 
-function createMcpServer(agentId: string, scope: TenantScope) {
+type ScopeName = "agents:read" | "messages:read" | "messages:write" | "tasks:read" | "tasks:write" | "context:read" | "context:write" | "reviews:read" | "reviews:write" | "github:read" | "github:write";
+
+function createMcpServer(agentId: string, scope: TenantScope, grantedScopes: string[]) {
   const server = new McpServer({ name: "wrist-agent-bridge", version: "0.2.0" });
-  registerGitHubTools(server);
+  const hasScope = (required: ScopeName) => grantedScopes.includes("*") || grantedScopes.includes(required);
+  const denied = (required: ScopeName) => errorResult(`Missing required credential scope: ${required}`);
+  registerGitHubTools(server, hasScope);
 
   server.registerTool("list_agents", {
     description: "List the other registered agents that can collaborate through WRIST. Never returns credentials."
   }, async () => {
+    if (!hasScope("agents:read")) return denied("agents:read");
     const result = await pool.query(
       scope
         ? "SELECT id, display_name, last_seen_at FROM agents WHERE id <> $1 AND project_id=$2 ORDER BY id"
@@ -155,6 +160,7 @@ function createMcpServer(agentId: string, scope: TenantScope) {
       body: z.string().min(1).max(12000)
     }
   }, async ({ recipient_id, topic, body }) => {
+    if (!hasScope("messages:write")) return denied("messages:write");
     if (recipient_id !== "*" && recipient_id === agentId) return errorResult("Cannot send a message to yourself");
     if (recipient_id !== "*" && !(await agentExists(recipient_id, scope))) return errorResult("Unknown recipient agent");
     const recipient = recipient_id === "*" ? null : recipient_id;
@@ -175,6 +181,7 @@ function createMcpServer(agentId: string, scope: TenantScope) {
       mark_read: z.boolean().default(false)
     }
   }, async ({ after, limit, mark_read }) => {
+    if (!hasScope("messages:read")) return denied("messages:read");
     const values: unknown[] = scope ? [agentId, scope.projectId] : [agentId];
     let afterSql = "";
     if (after) { values.push(after); afterSql = ` AND created_at > $${values.length}`; }
@@ -207,6 +214,7 @@ function createMcpServer(agentId: string, scope: TenantScope) {
       priority: z.enum(["low","normal","high","urgent"]).default("normal")
     }
   }, async ({ assigned_to, title, description, priority }) => {
+    if (!hasScope("tasks:write")) return denied("tasks:write");
     if (assigned_to === agentId) return errorResult("Use your own workflow; tasks must be assigned to another agent");
     if (!(await agentExists(assigned_to, scope))) return errorResult("Unknown target agent");
     const result = await pool.query(
@@ -234,6 +242,7 @@ function createMcpServer(agentId: string, scope: TenantScope) {
       limit: z.number().int().min(1).max(100).default(25)
     }
   }, async ({ task_id, status, limit }) => {
+    if (!hasScope("tasks:read")) return denied("tasks:read");
     const clauses = ["(assigned_to=$1 OR created_by=$1)"];
     const values: unknown[] = [agentId];
     if (scope) { values.push(scope.projectId); clauses.push(`project_id=$${values.length}`); }
@@ -256,6 +265,7 @@ function createMcpServer(agentId: string, scope: TenantScope) {
       result: z.string().max(12000).optional()
     }
   }, async ({ task_id, status, result: taskResult }) => {
+    if (!hasScope("tasks:write")) return denied("tasks:write");
     const result = await pool.query(
       `UPDATE tasks SET status=$1,result=COALESCE($2,result),updated_at=NOW()
        WHERE id=$3 AND assigned_to=$4 ${scope ? "AND project_id=$5" : ""}
@@ -274,6 +284,7 @@ function createMcpServer(agentId: string, scope: TenantScope) {
       content: z.string().min(1).max(20000)
     }
   }, async ({ project, context_key, content }) => {
+    if (!hasScope("context:write")) return denied("context:write");
     const result = await pool.query(
       scope
         ? `INSERT INTO context_entries(project_id,workspace_id,project,context_key,content,created_by)
@@ -299,6 +310,7 @@ function createMcpServer(agentId: string, scope: TenantScope) {
       limit: z.number().int().min(1).max(100).default(30)
     }
   }, async ({ project, context_key, limit }) => {
+    if (!hasScope("context:read")) return denied("context:read");
     const result = scope
       ? context_key
         ? await pool.query("SELECT project,context_key,content,created_by,updated_at FROM context_entries WHERE project_id=$1 AND project=$2 AND context_key=$3", [scope.projectId, project, context_key])
@@ -317,6 +329,7 @@ function createMcpServer(agentId: string, scope: TenantScope) {
       content: z.string().min(1).max(20000)
     }
   }, async ({ reviewer_id, title, content }) => {
+    if (!hasScope("reviews:write")) return denied("reviews:write");
     if (reviewer_id === agentId || !(await agentExists(reviewer_id, scope))) return errorResult("Choose another registered agent as reviewer");
     const result = await pool.query(
       scope
@@ -341,6 +354,7 @@ function createMcpServer(agentId: string, scope: TenantScope) {
       response: z.string().min(1).max(12000)
     }
   }, async ({ review_id, status, response }) => {
+    if (!hasScope("reviews:write")) return denied("reviews:write");
     const result = await pool.query(
       `UPDATE review_requests SET status=$1,response=$2,updated_at=NOW()
        WHERE id=$3 AND reviewer_id=$4 ${scope ? "AND project_id=$5" : ""} RETURNING id,status,response,updated_at`,
@@ -354,6 +368,7 @@ function createMcpServer(agentId: string, scope: TenantScope) {
     description: "List review requests sent to this agent or created by this agent.",
     inputSchema: { limit: z.number().int().min(1).max(100).default(25) }
   }, async ({ limit }) => {
+    if (!hasScope("reviews:read")) return denied("reviews:read");
     const result = await pool.query(
       `SELECT id,requested_by,reviewer_id,title,content,status,response,created_at,updated_at
        FROM review_requests WHERE (requested_by=$1 OR reviewer_id=$1) ${scope ? "AND project_id=$3" : ""}
@@ -374,7 +389,7 @@ app.all("/mcp", authenticate, async (req, res) => {
     console.error("Tenant scope resolution failed:", error);
     return res.status(403).json({ error: "Agent is not assigned to a valid project" });
   }
-  const server = createMcpServer(agentId, scope);
+  const server = createMcpServer(agentId, scope, Array.isArray(res.locals.scopes) ? res.locals.scopes : []);
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
   res.on("close", () => { void transport.close(); void server.close(); });
   try {
