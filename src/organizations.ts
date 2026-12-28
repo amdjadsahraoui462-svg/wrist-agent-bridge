@@ -121,16 +121,33 @@ export function registerOrganizationTools(
   }, async ({ user_id }) => {
     if (!hasScope("organization:manage")) return denied("organization:manage");
     const unavailable = ready(); if (unavailable) return unavailable;
-    const result = await pool.query(
-      `DELETE FROM organization_memberships om
-        WHERE om.organization_id=$1 AND om.user_id=$2
-          AND NOT EXISTS (SELECT 1 FROM organizations o WHERE o.id=om.organization_id AND o.owner_user_id=om.user_id)
-        RETURNING user_id`,
-      [scope!.organizationId, user_id]
-    );
-    if (!result.rowCount) return failed("Membership not found or user is the organization owner. Transfer ownership first.");
-    await audit("organization.member.remove", "user", user_id);
-    return ok({ removed: true, user_id });
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const result = await client.query(
+        `DELETE FROM organization_memberships om
+          WHERE om.organization_id=$1 AND om.user_id=$2
+            AND NOT EXISTS (SELECT 1 FROM organizations o WHERE o.id=om.organization_id AND o.owner_user_id=om.user_id)
+          RETURNING user_id`,
+        [scope!.organizationId, user_id]
+      );
+      if (!result.rowCount) {
+        await client.query("ROLLBACK");
+        return failed("Membership not found or user is the organization owner. Transfer ownership first.");
+      }
+      await client.query(
+        `INSERT INTO audit_logs(organization_id,workspace_id,actor_agent_id,action,resource_type,resource_id,metadata)
+         VALUES($1,$2,$3,'organization.member.remove','user',$4,'{}'::jsonb)`,
+        [scope!.organizationId, scope!.workspaceId, agentId, user_id]
+      );
+      await client.query("COMMIT");
+      return ok({ removed: true, user_id });
+    } catch {
+      await client.query("ROLLBACK");
+      return failed("Membership removal failed; no changes were committed.");
+    } finally {
+      client.release();
+    }
   });
 
   server.registerTool("workspace_list", {
