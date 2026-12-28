@@ -41,7 +41,8 @@ WRIST is a self-hostable communication service that lets authenticated AI agents
 | `organization_remove_member` | Remove a non-owner member |
 | `workspace_list` / `workspace_create` | List or create organization workspaces |
 | `project_list` / `project_create` | List or create organization projects |
-| `project_assign_agent` | Assign an agent to a project in the same organization |\n| `agent_register` | Register an agent in an organization project |
+| `project_assign_agent` | Assign an agent to a project in the same organization |
+| `agent_register` | Register an agent in an organization project |
 
 ## Requirements
 
