@@ -1,0 +1,76 @@
+import "dotenv/config";
+import { createHash, randomBytes } from "node:crypto";
+import { Pool } from "pg";
+
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) throw new Error("DATABASE_URL is required");
+
+const pool = new Pool({
+  connectionString: databaseUrl,
+  ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: true } : undefined
+});
+
+function hashToken(token: string): string {
+  return createHash("sha256").update(token, "utf8").digest("hex");
+}
+
+function option(name: string): string | undefined {
+  const prefix = `--${name}=`;
+  return process.argv.find(value => value.startsWith(prefix))?.slice(prefix.length);
+}
+
+async function main() {
+  const [command, ...args] = process.argv.slice(2);
+  if (command === "issue") {
+    const agentId = option("agent");
+    if (!agentId || !/^[a-zA-Z0-9_-]{2,40}$/.test(agentId)) {
+      throw new Error("Usage: npm run credentials -- issue --agent=AGENT_ID [--expires-days=30] [--scopes=messages:read,messages:write]");
+    }
+    const daysRaw = option("expires-days");
+    const days = daysRaw === undefined ? null : Number(daysRaw);
+    if (days !== null && (!Number.isInteger(days) || days < 1 || days > 365)) {
+      throw new Error("--expires-days must be an integer from 1 to 365");
+    }
+    const scopes = (option("scopes") ?? "messages:read,messages:write,tasks:read,tasks:write")
+      .split(",").map(value => value.trim()).filter(Boolean);
+    if (!scopes.length || scopes.some(scope => !/^[a-z][a-z0-9:_-]{1,63}$/.test(scope))) {
+      throw new Error("Invalid scopes list");
+    }
+
+    const agent = await pool.query("SELECT id FROM agents WHERE id=$1", [agentId]);
+    if (!agent.rowCount) throw new Error(`Agent '${agentId}' does not exist. Create/register the agent before issuing a credential.`);
+
+    const token = randomBytes(32).toString("base64url");
+    const expiresAt = days === null ? null : new Date(Date.now() + days * 86400000);
+    const inserted = await pool.query(
+      `INSERT INTO agent_credentials(agent_id,token_hash,scopes,expires_at)
+       VALUES($1,$2,$3,$4) RETURNING id,agent_id,scopes,expires_at,created_at`,
+      [agentId, hashToken(token), scopes, expiresAt]
+    );
+    process.stdout.write(JSON.stringify({ credential: inserted.rows[0], token, warning: "Copy this token now. It will not be displayed again." }, null, 2) + "\n");
+    return;
+  }
+
+  if (command === "revoke") {
+    const credentialId = args[0];
+    if (!credentialId || !/^[0-9a-f-]{36}$/i.test(credentialId)) {
+      throw new Error("Usage: npm run credentials -- revoke CREDENTIAL_UUID");
+    }
+    const result = await pool.query(
+      `UPDATE agent_credentials SET revoked_at=COALESCE(revoked_at,NOW())
+       WHERE id=$1 RETURNING id,agent_id,revoked_at`,
+      [credentialId]
+    );
+    if (!result.rowCount) throw new Error("Credential not found");
+    process.stdout.write(JSON.stringify({ revoked: result.rows[0] }, null, 2) + "\n");
+    return;
+  }
+
+  throw new Error("Commands: issue, revoke");
+}
+
+try {
+  await main();
+} finally {
+  await pool.end();
+}
