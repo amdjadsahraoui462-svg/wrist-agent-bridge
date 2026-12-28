@@ -10,6 +10,7 @@ import { createAuthenticate, parseAuthMode } from "./auth.js";
 const PORT = Number(process.env.PORT ?? 3000);
 const HOST = process.env.HOST ?? "0.0.0.0";
 const DATABASE_URL = process.env.DATABASE_URL;
+const authMode = parseAuthMode(process.env.AUTH_MODE);
 if (!DATABASE_URL) throw new Error("DATABASE_URL is required");
 
 type Agent = { id: string; token: string };
@@ -40,7 +41,7 @@ function loadAgents(): Agent[] {
   if (new Set(agents.map(a => a.token)).size !== agents.length) throw new Error("Each agent must have a unique token");
   return agents;
 }
-const agents = loadAgents();
+const agents = authMode === "database" ? [] : loadAgents();
 const pool = new Pool({
   connectionString: DATABASE_URL,
   ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: true } : undefined,
@@ -61,7 +62,7 @@ async function initializeDatabase() {
   }
 }
 
-const authenticate = createAuthenticate(pool, agents, parseAuthMode(process.env.AUTH_MODE));
+const authenticate = createAuthenticate(pool, agents, authMode);
 
 const app = express();
 app.disable("x-powered-by");
@@ -91,7 +92,7 @@ function errorResult(message: string) {
   return { content: [{ type: "text" as const, text: message }], isError: true };
 }
 
-function createMcpServer(agentId: string) {
+async function agentExists(agentId: string): Promise<boolean> {\n  if (authMode === "database") {\n    const result = await pool.query("SELECT 1 FROM agents WHERE id=$1", [agentId]);\n    return result.rowCount > 0;\n  }\n  return agents.some(agent => agent.id === agentId);\n}\n\nfunction createMcpServer(agentId: string) {
   const server = new McpServer({ name: "wrist-agent-bridge", version: "0.2.0" });
   registerGitHubTools(server);
 
@@ -114,7 +115,7 @@ function createMcpServer(agentId: string) {
     }
   }, async ({ recipient_id, topic, body }) => {
     if (recipient_id !== "*" && recipient_id === agentId) return errorResult("Cannot send a message to yourself");
-    if (recipient_id !== "*" && !agents.some(a => a.id === recipient_id)) return errorResult("Unknown recipient agent");
+    if (recipient_id !== "*" && !(await agentExists(recipient_id))) return errorResult("Unknown recipient agent");
     const recipient = recipient_id === "*" ? null : recipient_id;
     const result = await pool.query(
       "INSERT INTO messages(sender_id,recipient_id,topic,body) VALUES($1,$2,$3,$4) RETURNING id,created_at",
@@ -159,7 +160,7 @@ function createMcpServer(agentId: string) {
     }
   }, async ({ assigned_to, title, description, priority }) => {
     if (assigned_to === agentId) return errorResult("Use your own workflow; tasks must be assigned to another agent");
-    if (!agents.some(a => a.id === assigned_to)) return errorResult("Unknown target agent");
+    if (!(await agentExists(assigned_to))) return errorResult("Unknown target agent");
     const result = await pool.query(
       `INSERT INTO tasks(created_by,assigned_to,title,description,priority)
        VALUES($1,$2,$3,$4,$5) RETURNING id,status,created_at`,
@@ -252,7 +253,7 @@ function createMcpServer(agentId: string) {
       content: z.string().min(1).max(20000)
     }
   }, async ({ reviewer_id, title, content }) => {
-    if (reviewer_id === agentId || !agents.some(a => a.id === reviewer_id)) return errorResult("Choose another registered agent as reviewer");
+    if (reviewer_id === agentId || !(await agentExists(reviewer_id))) return errorResult("Choose another registered agent as reviewer");
     const result = await pool.query(
       "INSERT INTO review_requests(requested_by,reviewer_id,title,content) VALUES($1,$2,$3,$4) RETURNING id,status,created_at",
       [agentId, reviewer_id, title, content]
