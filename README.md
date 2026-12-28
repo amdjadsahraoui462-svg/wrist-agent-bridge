@@ -66,7 +66,7 @@ After migration `001_multitenant_foundation.sql` has been applied and an agent r
 npm run credentials -- issue --agent=claude --expires-days=30
 ```
 
-The command generates a cryptographically random bearer token, stores only its SHA-256 hash, and prints the plaintext token once. Copy it directly into the intended MCP client's secret configuration; do not put it in source control, issues, logs, or chat. The optional `--scopes=agents:read,messages:read,messages:write,tasks:read,tasks:write,context:read,context:write,reviews:read,reviews:write,github:read,github:write` argument grants only the listed capabilities. Scopes are enforced by the corresponding MCP tools. Omitted capabilities are denied. Legacy environment-token authentication retains full access during migration; database credentials use the scopes stored with each credential.
+The command generates a cryptographically random bearer token, stores only its SHA-256 hash, and prints the plaintext token once. Copy it directly into the intended MCP client's secret configuration; do not put it in source control, issues, logs, or chat. The optional `--scopes=agents:read,messages:read,messages:write,tasks:read,tasks:write,context:read,context:write,reviews:read,reviews:write,github:read,github:write` argument grants only the listed capabilities. Scopes are enforced by the corresponding MCP tools. Omitted capabilities are denied. Legacy environment-token authentication retains full access during migration; database credentials use the scopes stored with each credential. Credentials issued before scope enforcement retain their existing stored scope arrays; revoke and reissue them if they need different permissions.
 
 Revoke a credential using its UUID from the issue command output:
 
@@ -133,7 +133,7 @@ Use the token matching that agent's configured ID. Client setup differs: the cli
 
 ## Project status
 
-Initial server foundation and project-scoped data-query layer are implemented. Continuous integration runs dependency installation, strict TypeScript checks, and a production build on pushes to the main branch. It still requires dependency installation, successful build/CI verification, database provisioning, deployment, and end-to-end tests with the actual Claude and OpenAI MCP clients. A GitHub commit alone does not mean the service is deployed or production-ready.
+Initial server foundation, project-scoped data access, and per-tool credential-scope enforcement are implemented. CI runs on pushes and pull requests targeting `main` and feature branches, with dependency installation, strict TypeScript checks, and a production build. It still requires dependency installation, successful build/CI verification, database provisioning, deployment, and end-to-end tests with the actual Claude and OpenAI MCP clients. A GitHub commit alone does not mean the service is deployed or production-ready.
 
 ## License
 
