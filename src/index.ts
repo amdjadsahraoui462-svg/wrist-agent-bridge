@@ -177,14 +177,14 @@ function createMcpServer(agentId: string, scope: TenantScope) {
   }, async ({ after, limit, mark_read }) => {
     const values: unknown[] = scope ? [agentId, scope.projectId] : [agentId];
     let afterSql = "";
-    if (after) { values.push(after); afterSql = ` AND created_at > ${values.length}`; }
+    if (after) { values.push(after); afterSql = ` AND created_at > $${values.length}`; }
     values.push(limit);
     const tenantSql = scope ? " AND project_id=$2" : "";
     const result = await pool.query(
       `SELECT id,sender_id,recipient_id,topic,body,created_at,read_at
        FROM messages
        WHERE (recipient_id=$1 OR recipient_id IS NULL) AND sender_id <> $1 ${tenantSql} ${afterSql}
-       ORDER BY created_at ASC LIMIT ${values.length}`,
+       ORDER BY created_at ASC LIMIT $${values.length}`,
       values
     );
     if (mark_read && result.rows.length) {
@@ -236,7 +236,7 @@ function createMcpServer(agentId: string, scope: TenantScope) {
   }, async ({ task_id, status, limit }) => {
     const clauses = ["(assigned_to=$1 OR created_by=$1)"];
     const values: unknown[] = [agentId];
-    if (scope) { values.push(scope.projectId); clauses.push(`project_id=${values.length}`); }
+    if (scope) { values.push(scope.projectId); clauses.push(`project_id=$${values.length}`); }
     if (task_id) { values.push(task_id); clauses.push(`id=$${values.length}`); }
     if (status) { values.push(status); clauses.push(`status=$${values.length}`); }
     values.push(limit);
