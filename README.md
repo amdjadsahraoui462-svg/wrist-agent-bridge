@@ -75,7 +75,13 @@ npm run credentials -- issue --agent=claude --expires-days=30
 
 The command generates a cryptographically random bearer token, stores only its SHA-256 hash, and prints the plaintext token once. Copy it directly into the intended MCP client's secret configuration; do not put it in source control, issues, logs, or chat. The optional `--scopes=agents:read,messages:read,messages:write,tasks:read,tasks:write,context:read,context:write,reviews:read,reviews:write,github:read,github:write,organization:read,organization:manage` argument grants only the listed capabilities. Scopes are enforced by the corresponding MCP tools. Omitted capabilities are denied. Legacy environment-token authentication retains full access during migration; database credentials use the scopes stored with each credential. Credentials issued before scope enforcement retain their existing stored scope arrays; revoke and reissue them if they need different permissions.
 
-List credential metadata without exposing token hashes or plaintext secrets (optionally filter by agent):\n\n```bash\nnpm run credentials -- list --agent=claude\n```\n\nRevoke a single credential using its UUID from the issue command output:
+List credential metadata without exposing token hashes or plaintext secrets (optionally filter by agent):
+
+```bash
+npm run credentials -- list --agent=claude
+```
+
+Revoke a single credential using its UUID from the issue command output:
 
 ```bash
 npm run credentials -- revoke CREDENTIAL_UUID
@@ -131,8 +137,12 @@ Use the token matching that agent's configured ID. Client setup differs: the cli
 
 ## Security and current limitations
 
-- Database credentials are stored as SHA-256 token hashes; plaintext bearer tokens are not stored in `agent_credentials`. Legacy environment tokens remain supported for transition and are compared using constant-time hash comparison.\n- Database credentials support expiry and revocation checks, and update `last_used_at` after successful authentication.\n- Database credential scopes are enforced per MCP tool: `agents:read`, `messages:read/write`, `tasks:read/write`, `context:read/write`, `reviews:read/write`, `github:read/write`, `organization:read`, and `organization:manage`. Missing scopes are denied. Legacy environment tokens retain full access for backward compatibility.\n- Tenant-aware MCP queries scope agents, messages, tasks, context entries, and reviews to the authenticated agent's project when migration 001 is present. Context uniqueness is changed by migration 002 so identical context keys can exist in separate projects.
-- Organization membership, workspace/project administration, and agent project assignment are available to trusted agent credentials with `organization:manage`; read operations require `organization:read`. These are service-agent administrative permissions, not human user sessions. Stored owner/admin/member/viewer roles are not yet enforced as human RBAC on an end-user API; do not expose organization management to untrusted agents.\n- Database queries are parameterized.
+- Database credentials are stored as SHA-256 token hashes; plaintext bearer tokens are not stored in `agent_credentials`. Legacy environment tokens remain supported for transition and are compared using constant-time hash comparison.
+- Database credentials support expiry and revocation checks, and update `last_used_at` after successful authentication.
+- Database credential scopes are enforced per MCP tool: `agents:read`, `messages:read/write`, `tasks:read/write`, `context:read/write`, `reviews:read/write`, `github:read/write`, `organization:read`, and `organization:manage`. Missing scopes are denied. Legacy environment tokens retain full access for backward compatibility.
+- Tenant-aware MCP queries scope agents, messages, tasks, context entries, and reviews to the authenticated agent's project when migration 001 is present. Context uniqueness is changed by migration 002 so identical context keys can exist in separate projects.
+- Organization membership, workspace/project administration, and agent project assignment are available to trusted agent credentials with `organization:manage`; read operations require `organization:read`. These are service-agent administrative permissions, not human user sessions. Stored owner/admin/member/viewer roles are not yet enforced as human RBAC on an end-user API; do not expose organization management to untrusted agents.
+- Database queries are parameterized.
 - Use unique secrets and HTTPS. Never send bearer tokens over public plain HTTP.
 - This initial version does not implement end-to-end encryption, per-project access control, or autonomous background execution.
 - Shared context and broadcasts are visible to all authenticated agents on this instance.
@@ -140,7 +150,7 @@ Use the token matching that agent's configured ID. Client setup differs: the cli
 
 ## Project status
 
-The repository includes the server foundation, project-scoped data access, per-tool credential-scope enforcement, organization/workspace/project administration, and an automated unit-test suite for authentication and organization transaction behavior. CI installs dependencies, runs strict TypeScript checks, checks the credential CLI, runs tests, and builds the production bundle. Database migration application, staging database verification, deployment, and live client end-to-end tests remain separate release steps. A GitHub commit alone does not mean the service is deployed or production-ready.
+The repository includes the server foundation, project-scoped data access, per-tool credential-scope enforcement, organization/workspace/project administration, and an automated unit-test suite for authentication and organization transaction behavior. CI installs dependencies, runs strict TypeScript checks, checks the credential CLI, runs tests, and builds the production bundle. Migration 003 adds preflight checks and database constraints for owner consistency and project/workspace integrity. Database migration application, staging database verification, deployment, and live client end-to-end tests remain separate release steps. A GitHub commit alone does not mean the service is deployed or production-ready.
 
 ## License
 
