@@ -31,7 +31,7 @@ test("authenticates active database credentials and attaches stored scopes", asy
   const pool = {
     query: async (sql: string) => {
       calls.push(sql);
-      if (sql.includes("FROM agent_credentials")) return { rows: [{ agent_id: "claude", scopes: ["messages:read"] }], rowCount: 1 };
+      if (sql.includes("UPDATE agent_credentials")) return { rows: [{ agent_id: "claude", scopes: ["messages:read"] }], rowCount: 1 };
       return { rows: [], rowCount: 1 };
     }
   } as unknown as Pool;
