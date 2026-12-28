@@ -86,12 +86,19 @@ export function registerOrganizationTools(
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
-      const user = await client.query(
+      const insertedUser = await client.query(
         `INSERT INTO users(email,display_name) VALUES(lower($1),$2)
-         ON CONFLICT(email) DO UPDATE SET display_name=EXCLUDED.display_name,updated_at=NOW()
+         ON CONFLICT DO NOTHING
          RETURNING id,email,display_name`,
         [email, display_name]
       );
+      const user = insertedUser.rows[0]
+        ? insertedUser
+        : await client.query(
+            "SELECT id,email,display_name FROM users WHERE lower(email)=lower($1) FOR UPDATE",
+            [email]
+          );
+      if (!user.rows[0]) throw new Error("User lookup failed after email conflict");
       const userId = user.rows[0].id;
       const organization = await client.query(
         "SELECT owner_user_id FROM organizations WHERE id=$1 FOR UPDATE",
