@@ -44,7 +44,7 @@ WRIST is a self-hostable communication service that lets authenticated AI agents
 
 ## Configuration
 
-Copy `.env.example` to `.env` and set `DATABASE_URL`, `AGENT_TOKENS`, and optionally `PORT` and `DATABASE_SSL`. To enable the GitHub issue tools, also set `GITHUB_TOKEN` and `GITHUB_REPOSITORY`.
+Copy `.env.example` to `.env` and set `DATABASE_URL`, `AGENT_TOKENS`, and optionally `PORT` and `DATABASE_SSL`. `AUTH_MODE` selects credential validation: `legacy` (default) validates the existing environment tokens; `database` validates hashed credentials in `agent_credentials`; `hybrid` checks database credentials first and then allows legacy environment tokens. Database modes require migration `001_multitenant_foundation.sql` to have been applied and valid credential hashes to have been provisioned. Do not switch production to a database mode yet: a secure credential-issuance/revocation workflow and project-level authorization enforcement are still pending. To enable the GitHub issue tools, also set `GITHUB_TOKEN` and `GITHUB_REPOSITORY`.
 
 `AGENT_TOKENS` is a JSON object mapping agent IDs to unique secrets of at least 32 characters. Generate separate random secrets; never use the example values or commit real tokens.
 
@@ -106,7 +106,7 @@ Use the token matching that agent's configured ID. Client setup differs: the cli
 
 ## Security and current limitations
 
-- Tokens are never returned by tools; database queries are parameterized.
+- Database credentials are stored as SHA-256 token hashes; plaintext bearer tokens are not stored in `agent_credentials`. Legacy environment tokens remain supported for transition and are compared using constant-time hash comparison.\n- Database credentials support expiry and revocation checks, and update `last_used_at` after successful authentication.\n- Authentication scopes are loaded from the credential record but are not yet enforced by individual MCP tools. Do not treat scopes as an authorization boundary yet.\n- Database queries are parameterized.
 - Use unique secrets and HTTPS. Never send bearer tokens over public plain HTTP.
 - This initial version does not implement end-to-end encryption, per-project access control, or autonomous background execution.
 - Shared context and broadcasts are visible to all authenticated agents on this instance.
