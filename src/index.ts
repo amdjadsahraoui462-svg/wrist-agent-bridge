@@ -5,6 +5,7 @@ import { Pool } from "pg";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
+import { registerGitHubTools } from "./github.js";
 
 const PORT = Number(process.env.PORT ?? 3000);
 const HOST = process.env.HOST ?? "0.0.0.0";
@@ -104,7 +105,8 @@ function errorResult(message: string) {
 }
 
 function createMcpServer(agentId: string) {
-  const server = new McpServer({ name: "wrist-agent-bridge", version: "0.1.0" });
+  const server = new McpServer({ name: "wrist-agent-bridge", version: "0.2.0" });
+  registerGitHubTools(server);
 
   server.registerTool("list_agents", {
     description: "List the other registered agents that can collaborate through WRIST. Never returns credentials."
