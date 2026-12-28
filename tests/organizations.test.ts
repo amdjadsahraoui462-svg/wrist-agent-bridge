@@ -15,6 +15,9 @@ function setup(options: { failAudit?: boolean; deleteRows?: number; allowed?: bo
       if (sql.includes("DELETE FROM organization_memberships")) {
         return { rows: options.deleteRows === 0 ? [] : [{ user_id: "user-2" }], rowCount: options.deleteRows ?? 1 };
       }
+      if (sql.includes("INSERT INTO workspaces")) return { rows: [{ id: "workspace-2" }], rowCount: 1 };
+      if (sql.includes("INSERT INTO projects")) return { rows: [{ id: "project-2" }], rowCount: 1 };
+      if (sql.includes("UPDATE agents")) return { rows: [{ id: "agent_b", project_id: "project-2" }], rowCount: 1 };
       if (sql.includes("INSERT INTO audit_logs") && options.failAudit) throw new Error("audit unavailable");
       return { rows: [], rowCount: 1 };
     },
@@ -69,4 +72,15 @@ test("organization management scope is checked before database access", async ()
   assert.equal(isError(result), true);
   assert.equal(state.calls.length, 0);
   assert.equal(state.released, false);
+});
+
+test("workspace creation rolls back if its audit event cannot be written", async () => {
+  const state = setup({ failAudit: true });
+  const result = await state.handlers.get("workspace_create")!({ name: "Workspace", slug: "workspace" });
+  assert.equal(isError(result), true);
+  assert.ok(state.calls.some(call => call.includes("INSERT INTO workspaces")));
+  assert.ok(state.calls.some(call => call.includes("INSERT INTO audit_logs")));
+  assert.ok(state.calls.includes("ROLLBACK"));
+  assert.equal(state.calls.includes("COMMIT"), false);
+  assert.equal(state.released, true);
 });
