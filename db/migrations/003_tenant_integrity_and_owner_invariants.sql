@@ -59,19 +59,19 @@ CREATE UNIQUE INDEX IF NOT EXISTS organization_memberships_one_owner_idx
 -- Prevent a record from claiming a workspace different from its project's workspace.
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='messages_project_workspace_fk') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='messages_project_workspace_fk' AND conrelid='messages'::regclass) THEN
     ALTER TABLE messages ADD CONSTRAINT messages_project_workspace_fk
       FOREIGN KEY (project_id,workspace_id) REFERENCES projects(id,workspace_id);
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='tasks_project_workspace_fk') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='tasks_project_workspace_fk' AND conrelid='tasks'::regclass) THEN
     ALTER TABLE tasks ADD CONSTRAINT tasks_project_workspace_fk
       FOREIGN KEY (project_id,workspace_id) REFERENCES projects(id,workspace_id);
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='context_project_workspace_fk') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='context_project_workspace_fk' AND conrelid='context_entries'::regclass) THEN
     ALTER TABLE context_entries ADD CONSTRAINT context_project_workspace_fk
       FOREIGN KEY (project_id,workspace_id) REFERENCES projects(id,workspace_id);
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='reviews_project_workspace_fk') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='reviews_project_workspace_fk' AND conrelid='review_requests'::regclass) THEN
     ALTER TABLE review_requests ADD CONSTRAINT reviews_project_workspace_fk
       FOREIGN KEY (project_id,workspace_id) REFERENCES projects(id,workspace_id);
   END IF;
