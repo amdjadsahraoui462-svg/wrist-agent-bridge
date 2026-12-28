@@ -58,6 +58,37 @@ async function main() {
     return;
   }
 
+  if (command === "list") {
+    const agentId = option("agent");
+    if (agentId && !/^[a-zA-Z0-9_-]{2,40}$/.test(agentId)) {
+      throw new Error("--agent must be a valid agent ID");
+    }
+    const result = await pool.query(
+      `SELECT id,agent_id,scopes,expires_at,revoked_at,last_used_at,created_at
+         FROM agent_credentials
+        WHERE ($1::text IS NULL OR agent_id=$1)
+        ORDER BY created_at DESC LIMIT 200`,
+      [agentId ?? null]
+    );
+    process.stdout.write(JSON.stringify({ credentials: result.rows, count: result.rows.length }, null, 2) + "\\n");
+    return;
+  }
+
+  if (command === "revoke-agent") {
+    const agentId = option("agent");
+    if (!agentId || !/^[a-zA-Z0-9_-]{2,40}$/.test(agentId)) {
+      throw new Error("Usage: npm run credentials -- revoke-agent --agent=AGENT_ID");
+    }
+    const result = await pool.query(
+      `UPDATE agent_credentials SET revoked_at=NOW()
+        WHERE agent_id=$1 AND revoked_at IS NULL
+        RETURNING id`,
+      [agentId]
+    );
+    process.stdout.write(JSON.stringify({ agent_id: agentId, revoked_count: result.rowCount ?? 0 }, null, 2) + "\\n");
+    return;
+  }
+
   if (command === "revoke") {
     const credentialId = args[0];
     if (!credentialId || !/^[0-9a-f-]{36}$/i.test(credentialId)) {
@@ -73,7 +104,7 @@ async function main() {
     return;
   }
 
-  throw new Error("Commands: issue, revoke");
+  throw new Error("Commands: issue, list, revoke, revoke-agent");
 }
 
 try {
