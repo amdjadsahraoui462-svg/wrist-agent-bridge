@@ -282,4 +282,34 @@ export function registerOrganizationTools(
       return failed("Agent assignment failed; no changes were committed.");
     }
   });
+  server.registerTool("agent_register", {
+    description: "Register a new agent in a project belonging to this organization. Requires organization:manage.",
+    inputSchema: {
+      agent_id: z.string().regex(/^[a-zA-Z0-9_-]{2,40}$/),
+      display_name: z.string().trim().min(1).max(120),
+      project_id: z.string().uuid().optional()
+    }
+  }, async ({ agent_id, display_name, project_id }) => {
+    if (!hasScope("organization:manage")) return denied("organization:manage");
+    const unavailable = ready(); if (unavailable) return unavailable;
+    const targetProject = project_id ?? scope!.projectId;
+    try {
+      const agent = await auditedTransaction("organization.agent.register", "agent", { project_id: targetProject }, async client => {
+        const result = await client.query(
+          `INSERT INTO agents(id,display_name,project_id)
+           SELECT $1,$2,p.id
+             FROM projects p JOIN workspaces w ON w.id=p.workspace_id
+            WHERE p.id=$3 AND w.organization_id=$4
+           RETURNING id,display_name,project_id,created_at`,
+          [agent_id, display_name, targetProject, scope!.organizationId]
+        );
+        if (!result.rowCount) throw new Error("Target project not found in this organization");
+        return { value: result.rows[0], resourceId: agent_id };
+      });
+      return ok({ registered: true, agent });
+    } catch {
+      return failed("Agent registration failed; check that the ID is unused and the project belongs to this organization.");
+    }
+  });
+
 }
