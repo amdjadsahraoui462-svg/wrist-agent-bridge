@@ -1,11 +1,11 @@
 import "dotenv/config";
-import { timingSafeEqual } from "node:crypto";
 import express, { type Request, type Response, type NextFunction } from "express";
 import { Pool } from "pg";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import { registerGitHubTools } from "./github.js";
+import { createAuthenticate, parseAuthMode } from "./auth.js";
 
 const PORT = Number(process.env.PORT ?? 3000);
 const HOST = process.env.HOST ?? "0.0.0.0";
@@ -61,20 +61,7 @@ async function initializeDatabase() {
   }
 }
 
-function authenticate(req: Request, res: Response, next: NextFunction) {
-  const header = req.header("authorization") ?? "";
-  const match = /^Bearer (.+)$/i.exec(header);
-  if (!match) return res.status(401).json({ error: "Bearer token required" });
-  const supplied = Buffer.from(match[1]!, "utf8");
-  const agent = agents.find(candidate => {
-    const expected = Buffer.from(candidate.token, "utf8");
-    return supplied.length === expected.length && timingSafeEqual(supplied, expected);
-  });
-  if (!agent) return res.status(401).json({ error: "Invalid agent credentials" });
-  res.locals.agent = agent.id as string;
-  void pool.query("UPDATE agents SET last_seen_at=NOW() WHERE id=$1", [agent.id]).catch(() => {});
-  next();
-}
+const authenticate = createAuthenticate(pool, agents, parseAuthMode(process.env.AUTH_MODE));
 
 const app = express();
 app.disable("x-powered-by");
