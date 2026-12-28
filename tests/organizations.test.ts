@@ -17,6 +17,7 @@ function setup(options: { failAudit?: boolean; deleteRows?: number; allowed?: bo
       }
       if (sql.includes("INSERT INTO workspaces")) return { rows: [{ id: "workspace-2" }], rowCount: 1 };
       if (sql.includes("INSERT INTO projects")) return { rows: [{ id: "project-2" }], rowCount: 1 };
+      if (sql.includes("INSERT INTO agents")) return { rows: [{ id: "agent_new", project_id: "project-1" }], rowCount: 1 };
       if (sql.includes("UPDATE agents")) return { rows: [{ id: "agent_b", project_id: "project-2" }], rowCount: 1 };
       if (sql.includes("INSERT INTO audit_logs") && options.failAudit) throw new Error("audit unavailable");
       return { rows: [], rowCount: 1 };
@@ -82,5 +83,18 @@ test("workspace creation rolls back if its audit event cannot be written", async
   assert.ok(state.calls.some(call => call.includes("INSERT INTO audit_logs")));
   assert.ok(state.calls.includes("ROLLBACK"));
   assert.equal(state.calls.includes("COMMIT"), false);
+  assert.equal(state.released, true);
+});
+
+test("agent registration writes its audit record in the same transaction", async () => {
+  const state = setup();
+  const result = await state.handlers.get("agent_register")!({
+    agent_id: "agent_new",
+    display_name: "New Agent"
+  });
+  assert.equal(isError(result), false);
+  assert.ok(state.calls.some(call => call.includes("INSERT INTO agents")));
+  assert.ok(state.calls.some(call => call.includes("INSERT INTO audit_logs")));
+  assert.ok(state.calls.includes("COMMIT"));
   assert.equal(state.released, true);
 });
