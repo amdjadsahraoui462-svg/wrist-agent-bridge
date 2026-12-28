@@ -76,6 +76,14 @@ export function registerOrganizationTools(
         [email, display_name]
       );
       const userId = user.rows[0].id;
+      const organization = await client.query(
+        "SELECT owner_user_id FROM organizations WHERE id=$1 FOR UPDATE",
+        [scope!.organizationId]
+      );
+      if (!organization.rowCount) throw new Error("Organization not found");
+      if (role !== "owner" && organization.rows[0].owner_user_id === userId) {
+        throw new Error("Transfer organization ownership before changing the current owner's role");
+      }
       if (role === "owner") {
         await client.query(
           "UPDATE organization_memberships SET role='admin' WHERE organization_id=$1 AND role='owner' AND user_id<>$2",
