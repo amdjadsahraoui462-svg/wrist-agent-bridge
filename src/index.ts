@@ -55,11 +55,37 @@ async function initializeDatabase() {
   const fs = await import("node:fs/promises");
   const schema = await fs.readFile(new URL("../db/schema.sql", import.meta.url), "utf8");
   await pool.query(schema);
-  for (const agent of agents) {
-    await pool.query(
-      "INSERT INTO agents(id, display_name) VALUES($1,$2) ON CONFLICT(id) DO NOTHING",
-      [agent.id, agent.id]
+  const tenantSchema = await pool.query(
+    "SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='agents' AND column_name='project_id'"
+  );
+  let legacyProjectId: string | null = null;
+  if ((tenantSchema.rowCount ?? 0) > 0) {
+    const legacyProject = await pool.query(
+      `SELECT p.id
+         FROM projects p
+         JOIN workspaces w ON w.id=p.workspace_id
+         JOIN organizations o ON o.id=w.organization_id
+        WHERE o.is_legacy_bootstrap=TRUE
+        ORDER BY p.created_at
+        LIMIT 1`
     );
+    if (!legacyProject.rows[0]) {
+      throw new Error("Tenant schema exists but the legacy bootstrap project is missing");
+    }
+    legacyProjectId = legacyProject.rows[0].id;
+  }
+  for (const agent of agents) {
+    if (legacyProjectId) {
+      await pool.query(
+        "INSERT INTO agents(id,display_name,project_id) VALUES($1,$2,$3) ON CONFLICT(id) DO NOTHING",
+        [agent.id, agent.id, legacyProjectId]
+      );
+    } else {
+      await pool.query(
+        "INSERT INTO agents(id,display_name) VALUES($1,$2) ON CONFLICT(id) DO NOTHING",
+        [agent.id, agent.id]
+      );
+    }
   }
 }
 
