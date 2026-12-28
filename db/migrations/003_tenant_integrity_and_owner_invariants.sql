@@ -2,11 +2,21 @@
 -- Apply after migrations 001 and 002. Run on staging first and take a backup.
 BEGIN;
 
-DO $$
+DO $
 DECLARE
   duplicate_owner RECORD;
   mismatch_count BIGINT;
 BEGIN
+  SELECT lower(email) AS normalized_email, COUNT(*) AS email_count
+    INTO duplicate_owner
+    FROM users
+   GROUP BY lower(email)
+  HAVING COUNT(*) > 1
+   LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION 'Migration 003 blocked: duplicate case-insensitive user email %', duplicate_owner.normalized_email;
+  END IF;
+
   SELECT organization_id, COUNT(*) AS owner_count
     INTO duplicate_owner
     FROM organization_memberships
@@ -51,6 +61,9 @@ BEGIN
   END IF;
 END $$;
 
+-- Normalize email uniqueness without permitting cross-organization profile rewrites.
+CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower_unique_idx ON users(lower(email));
+
 -- One owner membership maximum per organization.
 CREATE UNIQUE INDEX IF NOT EXISTS organization_memberships_one_owner_idx
   ON organization_memberships(organization_id)
@@ -87,9 +100,11 @@ DECLARE
   owner_count INTEGER;
 BEGIN
   IF TG_TABLE_NAME = 'organizations' THEN
-    target_organization := COALESCE(NEW.id, OLD.id);
+    IF TG_OP = 'DELETE' THEN target_organization := OLD.id;
+    ELSE target_organization := NEW.id; END IF;
   ELSE
-    target_organization := COALESCE(NEW.organization_id, OLD.organization_id);
+    IF TG_OP = 'DELETE' THEN target_organization := OLD.organization_id;
+    ELSE target_organization := NEW.organization_id; END IF;
   END IF;
 
   SELECT owner_user_id INTO declared_owner
