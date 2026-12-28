@@ -95,7 +95,7 @@ function errorResult(message: string) {
 async function agentExists(agentId: string): Promise<boolean> {
   if (authMode === "database") {
     const result = await pool.query("SELECT 1 FROM agents WHERE id=$1", [agentId]);
-    return result.rowCount > 0;
+    return (result.rowCount ?? 0) > 0;
   }
   return agents.some(agent => agent.id === agentId);
 }
