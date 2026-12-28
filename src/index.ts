@@ -6,6 +6,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { z } from "zod";
 import { registerGitHubTools } from "./github.js";
 import { createAuthenticate, parseAuthMode } from "./auth.js";
+import { registerOrganizationTools } from "./organizations.js";
 
 const PORT = Number(process.env.PORT ?? 3000);
 const HOST = process.env.HOST ?? "0.0.0.0";
@@ -131,13 +132,14 @@ async function agentExists(agentId: string, scope: TenantScope): Promise<boolean
   return agents.some(agent => agent.id === agentId);
 }
 
-type ScopeName = "agents:read" | "messages:read" | "messages:write" | "tasks:read" | "tasks:write" | "context:read" | "context:write" | "reviews:read" | "reviews:write" | "github:read" | "github:write";
+type ScopeName = "agents:read" | "messages:read" | "messages:write" | "tasks:read" | "tasks:write" | "context:read" | "context:write" | "reviews:read" | "reviews:write" | "github:read" | "github:write" | "organization:read" | "organization:manage";
 
 function createMcpServer(agentId: string, scope: TenantScope, grantedScopes: string[]) {
   const server = new McpServer({ name: "wrist-agent-bridge", version: "0.2.0" });
   const hasScope = (required: ScopeName) => grantedScopes.includes("*") || grantedScopes.includes(required);
   const denied = (required: ScopeName) => errorResult(`Missing required credential scope: ${required}`);
   registerGitHubTools(server, hasScope);
+  registerOrganizationTools(server, pool, agentId, scope, hasScope);
 
   server.registerTool("list_agents", {
     description: "List the other registered agents that can collaborate through WRIST. Never returns credentials."

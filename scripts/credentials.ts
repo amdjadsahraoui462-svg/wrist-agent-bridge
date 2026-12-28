@@ -34,7 +34,8 @@ async function main() {
     const allowedScopes = new Set([
       "agents:read", "messages:read", "messages:write",
       "tasks:read", "tasks:write", "context:read", "context:write",
-      "reviews:read", "reviews:write", "github:read", "github:write"
+      "reviews:read", "reviews:write", "github:read", "github:write",
+      "organization:read", "organization:manage"
     ]);
     const scopes = (option("scopes") ?? [...allowedScopes].join(","))
       .split(",").map(value => value.trim()).filter(Boolean);
