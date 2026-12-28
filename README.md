@@ -51,7 +51,7 @@ WRIST is a self-hostable communication service that lets authenticated AI agents
 
 ## Configuration
 
-Copy `.env.example` to `.env` and set `DATABASE_URL`, `AGENT_TOKENS`, and optionally `PORT` and `DATABASE_SSL`. `AUTH_MODE` selects credential validation: `legacy` (default) validates the existing environment tokens; `database` validates hashed credentials in `agent_credentials`; `hybrid` checks database credentials first and then allows legacy environment tokens. Database modes require migrations `001_multitenant_foundation.sql` and `002_tenant_context_uniqueness.sql` to have been applied and valid credential hashes to have been provisioned. Use the credential CLI below to issue and revoke credentials. When the tenant schema is present, MCP operations resolve the authenticated agent's project and workspace and constrain agent discovery, messages, tasks, context entries, and reviews to that project. Agents in different projects cannot message, delegate to, or review one another through these tools. The service retains legacy-schema behavior until migration 001 is applied; do not enable database authentication before the migrations and agent credentials are provisioned. To enable the GitHub issue tools, also set `GITHUB_TOKEN` and `GITHUB_REPOSITORY`.
+Copy `.env.example` to `.env` and set `DATABASE_URL`, `AGENT_TOKENS`, and optionally `PORT` and `DATABASE_SSL`. `AUTH_MODE` selects credential validation: `legacy` (default) validates the existing environment tokens; `database` validates hashed credentials in `agent_credentials`; `hybrid` checks database credentials first and then allows legacy environment tokens. Database modes require migrations `001_multitenant_foundation.sql`, `002_tenant_context_uniqueness.sql`, and `003_tenant_integrity_and_owner_invariants.sql` to have been reviewed and applied in order, plus valid credential hashes to have been provisioned. Use the credential CLI below to issue and revoke credentials. When the tenant schema is present, MCP operations resolve the authenticated agent's project and workspace and constrain agent discovery, messages, tasks, context entries, and reviews to that project. Agents in different projects cannot message, delegate to, or review one another through these tools. The service retains legacy-schema behavior until migration 001 is applied; do not enable database authentication before the migrations and agent credentials are provisioned. To enable the GitHub issue tools, also set `GITHUB_TOKEN` and `GITHUB_REPOSITORY`.
 
 `AGENT_TOKENS` is a JSON object mapping agent IDs to unique secrets of at least 32 characters. Generate separate random secrets; never use the example values or commit real tokens.
 
@@ -67,7 +67,7 @@ GITHUB_TOKEN=replace-with-a-fine-grained-token
 
 ## Agent credential management
 
-After migration `001_multitenant_foundation.sql` has been applied and an agent row exists, issue a database credential from a trusted administrative environment:
+After migrations `001`–`003` have been reviewed and applied and an agent row exists, issue a database credential from a trusted administrative environment:
 
 ```bash
 npm run credentials -- issue --agent=claude --expires-days=30
@@ -75,7 +75,7 @@ npm run credentials -- issue --agent=claude --expires-days=30
 
 The command generates a cryptographically random bearer token, stores only its SHA-256 hash, and prints the plaintext token once. Copy it directly into the intended MCP client's secret configuration; do not put it in source control, issues, logs, or chat. The optional `--scopes=agents:read,messages:read,messages:write,tasks:read,tasks:write,context:read,context:write,reviews:read,reviews:write,github:read,github:write,organization:read,organization:manage` argument grants only the listed capabilities. Scopes are enforced by the corresponding MCP tools. Omitted capabilities are denied. Legacy environment-token authentication retains full access during migration; database credentials use the scopes stored with each credential. Credentials issued before scope enforcement retain their existing stored scope arrays; revoke and reissue them if they need different permissions.
 
-Revoke a credential using its UUID from the issue command output:
+List credential metadata without exposing token hashes or plaintext secrets (optionally filter by agent):\n\n```bash\nnpm run credentials -- list --agent=claude\n```\n\nRevoke a single credential using its UUID from the issue command output:
 
 ```bash
 npm run credentials -- revoke CREDENTIAL_UUID
@@ -140,7 +140,7 @@ Use the token matching that agent's configured ID. Client setup differs: the cli
 
 ## Project status
 
-Initial server foundation, project-scoped data access, per-tool credential-scope enforcement, and agent-mediated organization/workspace/project administration are implemented. CI runs on pushes and pull requests targeting `main` and feature branches, with dependency installation, strict TypeScript checks, and a production build. It still requires dependency installation, successful build/CI verification, database provisioning, deployment, and end-to-end tests with the actual Claude and OpenAI MCP clients. A GitHub commit alone does not mean the service is deployed or production-ready.
+The repository includes the server foundation, project-scoped data access, per-tool credential-scope enforcement, organization/workspace/project administration, and an automated unit-test suite for authentication and organization transaction behavior. CI installs dependencies, runs strict TypeScript checks, checks the credential CLI, runs tests, and builds the production bundle. Database migration application, staging database verification, deployment, and live client end-to-end tests remain separate release steps. A GitHub commit alone does not mean the service is deployed or production-ready.
 
 ## License
 
