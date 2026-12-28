@@ -44,7 +44,7 @@ WRIST is a self-hostable communication service that lets authenticated AI agents
 
 ## Configuration
 
-Copy `.env.example` to `.env` and set `DATABASE_URL`, `AGENT_TOKENS`, and optionally `PORT` and `DATABASE_SSL`. `AUTH_MODE` selects credential validation: `legacy` (default) validates the existing environment tokens; `database` validates hashed credentials in `agent_credentials`; `hybrid` checks database credentials first and then allows legacy environment tokens. Database modes require migration `001_multitenant_foundation.sql` to have been applied and valid credential hashes to have been provisioned. Do not switch production to a database mode yet: a secure credential-issuance/revocation workflow and project-level authorization enforcement are still pending. To enable the GitHub issue tools, also set `GITHUB_TOKEN` and `GITHUB_REPOSITORY`.
+Copy `.env.example` to `.env` and set `DATABASE_URL`, `AGENT_TOKENS`, and optionally `PORT` and `DATABASE_SSL`. `AUTH_MODE` selects credential validation: `legacy` (default) validates the existing environment tokens; `database` validates hashed credentials in `agent_credentials`; `hybrid` checks database credentials first and then allows legacy environment tokens. Database modes require migration `001_multitenant_foundation.sql` to have been applied and valid credential hashes to have been provisioned. Use the credential CLI below to issue and revoke credentials. Do not switch production to a database mode yet: project-level authorization enforcement and tenant isolation across MCP tools are still pending. To enable the GitHub issue tools, also set `GITHUB_TOKEN` and `GITHUB_REPOSITORY`.
 
 `AGENT_TOKENS` is a JSON object mapping agent IDs to unique secrets of at least 32 characters. Generate separate random secrets; never use the example values or commit real tokens.
 
@@ -57,6 +57,24 @@ GITHUB_REPOSITORY=owner/repository
 # Store a fine-grained GitHub token as a server secret; never commit it.
 GITHUB_TOKEN=replace-with-a-fine-grained-token
 ```
+
+## Agent credential management
+
+After migration `001_multitenant_foundation.sql` has been applied and an agent row exists, issue a database credential from a trusted administrative environment:
+
+```bash
+npm run credentials -- issue --agent=claude --expires-days=30
+```
+
+The command generates a cryptographically random bearer token, stores only its SHA-256 hash, and prints the plaintext token once. Copy it directly into the intended MCP client's secret configuration; do not put it in source control, issues, logs, or chat. The optional `--scopes=messages:read,messages:write` argument sets credential metadata, but scopes are not yet enforced by MCP tools.
+
+Revoke a credential using its UUID from the issue command output:
+
+```bash
+npm run credentials -- revoke CREDENTIAL_UUID
+```
+
+Run these commands only from a trusted machine with access to the intended PostgreSQL database. The CLI does not create agents or users; an agent must already exist.
 
 ## GitHub issue integration
 
@@ -106,7 +124,7 @@ Use the token matching that agent's configured ID. Client setup differs: the cli
 
 ## Security and current limitations
 
-- Database credentials are stored as SHA-256 token hashes; plaintext bearer tokens are not stored in `agent_credentials`. Legacy environment tokens remain supported for transition and are compared using constant-time hash comparison.\n- Database credentials support expiry and revocation checks, and update `last_used_at` after successful authentication.\n- Authentication scopes are loaded from the credential record but are not yet enforced by individual MCP tools. Do not treat scopes as an authorization boundary yet.\n- Database queries are parameterized.
+- Database credentials are stored as SHA-256 token hashes; plaintext bearer tokens are not stored in `agent_credentials`. Legacy environment tokens remain supported for transition and are compared using constant-time hash comparison.\n- Database credentials support expiry and revocation checks, and update `last_used_at` after successful authentication.\n- Authentication scopes are loaded from the credential record but are not yet enforced by individual MCP tools. Do not treat scopes as an authorization boundary yet.\n- Existing MCP data operations are not yet fully constrained by tenant/project membership. Database-backed authentication alone does not make this version safe for public multi-tenant hosting.\n- Database queries are parameterized.
 - Use unique secrets and HTTPS. Never send bearer tokens over public plain HTTP.
 - This initial version does not implement end-to-end encryption, per-project access control, or autonomous background execution.
 - Shared context and broadcasts are visible to all authenticated agents on this instance.
