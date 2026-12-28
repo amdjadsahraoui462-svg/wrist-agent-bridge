@@ -25,3 +25,12 @@ This is a schema foundation, not a completed SaaS security implementation. Exist
 - Enforce project/workspace scope in every message, task, context, and review query.
 - Add account registration/login and legacy-workspace claim flow.
 - Add cross-tenant integration tests before production rollout.
+
+
+## Follow-up integrity migration (003)
+
+Migration `003_tenant_integrity_and_owner_invariants.sql` must run after migrations 001 and 002. It performs preflight checks and aborts if it finds duplicate case-insensitive user emails, multiple owner memberships, inconsistent organization owner pointers, or tenant rows whose project and workspace do not match. It then adds normalized email uniqueness, one-owner-per-organization uniqueness, deferred owner consistency checks, and composite project/workspace foreign keys.
+
+Run migrations against a disposable PostgreSQL database or a restored staging backup first. Do not apply them directly to production without reviewing the preflight results and retaining a restorable backup. The CI workflow runs the migration sequence against an ephemeral PostgreSQL 16 service.
+
+Organization, workspace, project, and agent administration is available only through trusted service-agent credentials. The membership role values are metadata; they are not a human login/session system or complete end-user RBAC.
