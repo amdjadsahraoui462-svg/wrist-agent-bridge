@@ -38,21 +38,17 @@ export function createAuthenticate(pool: Pool, legacyAgents: LegacyAgent[], mode
       try {
         const hash = tokenHash(token);
         const credential = await pool.query<{ agent_id: string; scopes: string[] }>(
-          `SELECT agent_id, scopes
-             FROM agent_credentials
-            WHERE token_hash = $1
+          `UPDATE agent_credentials
+              SET last_used_at=NOW()
+            WHERE token_hash=$1
               AND revoked_at IS NULL
               AND (expires_at IS NULL OR expires_at > NOW())
-            LIMIT 1`,
+          RETURNING agent_id,scopes`,
           [hash]
         );
 
         if (credential.rows[0]) {
           const row = credential.rows[0];
-          await pool.query(
-            "UPDATE agent_credentials SET last_used_at=NOW() WHERE token_hash=$1",
-            [hash]
-          );
           await pool.query(
             "UPDATE agents SET last_seen_at=NOW() WHERE id=$1",
             [row.agent_id]
