@@ -42,7 +42,7 @@ test("authenticates active database credentials and attaches stored scopes", asy
   assert.equal(nextCalled, true);
   assert.equal(res.locals.agent, "claude");
   assert.deepEqual(res.locals.scopes, ["messages:read"]);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 2);
   assert.equal(state.status, undefined);
 });
 
