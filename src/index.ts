@@ -92,7 +92,15 @@ function errorResult(message: string) {
   return { content: [{ type: "text" as const, text: message }], isError: true };
 }
 
-async function agentExists(agentId: string): Promise<boolean> {\n  if (authMode === "database") {\n    const result = await pool.query("SELECT 1 FROM agents WHERE id=$1", [agentId]);\n    return result.rowCount > 0;\n  }\n  return agents.some(agent => agent.id === agentId);\n}\n\nfunction createMcpServer(agentId: string) {
+async function agentExists(agentId: string): Promise<boolean> {
+  if (authMode === "database") {
+    const result = await pool.query("SELECT 1 FROM agents WHERE id=$1", [agentId]);
+    return result.rowCount > 0;
+  }
+  return agents.some(agent => agent.id === agentId);
+}
+
+function createMcpServer(agentId: string) {
   const server = new McpServer({ name: "wrist-agent-bridge", version: "0.2.0" });
   registerGitHubTools(server);
 
