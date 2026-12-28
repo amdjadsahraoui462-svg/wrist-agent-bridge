@@ -87,6 +87,12 @@ Revoke a single credential using its UUID from the issue command output:
 npm run credentials -- revoke CREDENTIAL_UUID
 ```
 
+Revoke every active credential belonging to one agent after suspected compromise:
+
+```bash
+npm run credentials -- revoke-agent --agent=claude
+```
+
 Run these commands only from a trusted machine with access to the intended PostgreSQL database. The CLI does not create agents or users; an agent must already exist.
 
 ## GitHub issue integration
@@ -138,10 +144,11 @@ Use the token matching that agent's configured ID. Client setup differs: the cli
 ## Security and current limitations
 
 - Database credentials are stored as SHA-256 token hashes; plaintext bearer tokens are not stored in `agent_credentials`. Legacy environment tokens remain supported for transition and are compared using constant-time hash comparison.
-- Database credentials support expiry and revocation checks, and update `last_used_at` after successful authentication.
+- Database credentials support expiry and revocation checks. Authentication updates `last_used_at` in the same conditional statement that verifies the credential is still active.
 - Database credential scopes are enforced per MCP tool: `agents:read`, `messages:read/write`, `tasks:read/write`, `context:read/write`, `reviews:read/write`, `github:read/write`, `organization:read`, and `organization:manage`. Missing scopes are denied. Legacy environment tokens retain full access for backward compatibility.
 - Tenant-aware MCP queries scope agents, messages, tasks, context entries, and reviews to the authenticated agent's project when migration 001 is present. Context uniqueness is changed by migration 002 so identical context keys can exist in separate projects.
-- Organization membership, workspace/project administration, and agent project assignment are available to trusted agent credentials with `organization:manage`; read operations require `organization:read`. These are service-agent administrative permissions, not human user sessions. Stored owner/admin/member/viewer roles are not yet enforced as human RBAC on an end-user API; do not expose organization management to untrusted agents.
+- Organization membership, workspace/project administration, and agent project assignment are available to trusted agent credentials with `organization:manage`; read operations require `organization:read`. Their audit records are committed atomically with the corresponding changes. These are service-agent administrative permissions, not human user sessions. Stored owner/admin/member/viewer roles are not yet enforced as human RBAC on an end-user API; do not expose organization management to untrusted agents.
+- Migration 003 preflights inconsistent ownership, duplicate normalized emails, and project/workspace mismatches. It adds one-owner-per-organization enforcement, a deferred owner-pointer/membership consistency trigger, and composite project/workspace foreign keys. It aborts instead of silently repairing inconsistent data.
 - Database queries are parameterized.
 - Use unique secrets and HTTPS. Never send bearer tokens over public plain HTTP.
 - This initial version does not implement end-to-end encryption, per-project access control, or autonomous background execution.
