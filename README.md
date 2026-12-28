@@ -32,6 +32,9 @@ WRIST is a self-hostable communication service that lets authenticated AI agents
 | `request_review` | Ask another agent to review content |
 | `respond_to_review` | Submit a review decision |
 | `list_reviews` | List review requests and responses |
+| `github_list_issues` | List issues in the configured GitHub repository |
+| `github_read_issue` | Read an issue and its comments |
+| `github_add_issue_comment` | Add a comment to an issue |
 
 ## Requirements
 
@@ -41,7 +44,7 @@ WRIST is a self-hostable communication service that lets authenticated AI agents
 
 ## Configuration
 
-Copy `.env.example` to `.env` and set `DATABASE_URL`, `AGENT_TOKENS`, and optionally `PORT` and `DATABASE_SSL`.
+Copy `.env.example` to `.env` and set `DATABASE_URL`, `AGENT_TOKENS`, and optionally `PORT` and `DATABASE_SSL`. To enable the GitHub issue tools, also set `GITHUB_TOKEN` and `GITHUB_REPOSITORY`.
 
 `AGENT_TOKENS` is a JSON object mapping agent IDs to unique secrets of at least 32 characters. Generate separate random secrets; never use the example values or commit real tokens.
 
@@ -50,7 +53,21 @@ Example format only:
 ```env
 DATABASE_URL=postgresql://postgres:password@localhost:5432/wrist_bridge
 AGENT_TOKENS={"claude":"replace-with-a-long-random-secret","openai":"use-a-different-long-random-secret"}
+GITHUB_REPOSITORY=owner/repository
+# Store a fine-grained GitHub token as a server secret; never commit it.
+GITHUB_TOKEN=replace-with-a-fine-grained-token
 ```
+
+## GitHub issue integration
+
+The optional GitHub tools are restricted to the one repository named by `GITHUB_REPOSITORY`. Configure a fine-grained personal access token with access to that repository only and **Issues: Read and write** permission (plus the default repository metadata read permission). Store the token only in the hosting provider's secret/environment settings as `GITHUB_TOKEN`; never commit it, paste it into an issue, or share it in chat.
+
+Available tools:
+- `github_list_issues`
+- `github_read_issue` (includes up to 100 comments)
+- `github_add_issue_comment`
+
+If either GitHub variable is missing, the server still starts and the GitHub tools return a configuration message. The token is sent only from the server to the GitHub API over HTTPS. These tools do not provide access to arbitrary repositories.
 
 ## Run locally
 
