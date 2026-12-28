@@ -2,7 +2,7 @@
 -- Apply after migrations 001 and 002. Run on staging first and take a backup.
 BEGIN;
 
-DO $
+DO $preflight$
 DECLARE
   duplicate_owner RECORD;
   mismatch_count BIGINT;
@@ -59,7 +59,7 @@ BEGIN
     RAISE EXCEPTION 'Migration 003 blocked: % tenant records have mismatched project/workspace assignments',
       mismatch_count;
   END IF;
-END $$;
+END $preflight$;
 
 -- Normalize email uniqueness without permitting cross-organization profile rewrites.
 CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower_unique_idx ON users(lower(email));
