@@ -1,4 +1,4 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
@@ -23,13 +23,30 @@ export function registerOrganizationTools(
   hasScope: ScopeCheck
 ) {
   const ready = () => scope ? null : failed("Organization management requires migration 001 and a valid project assignment.");
-  const audit = async (action: string, type: string, id: string, metadata: Record<string, unknown> = {}) => {
-    if (!scope) return;
-    await pool.query(
-      `INSERT INTO audit_logs(organization_id,workspace_id,actor_agent_id,action,resource_type,resource_id,metadata)
-       VALUES($1,$2,$3,$4,$5,$6,$7::jsonb)`,
-      [scope.organizationId, scope.workspaceId, agentId, action, type, id, JSON.stringify(metadata)]
-    );
+  const auditedTransaction = async <T>(
+    action: string,
+    resourceType: string,
+    metadata: Record<string, unknown>,
+    operation: (client: PoolClient) => Promise<{ value: T; resourceId: string }>
+  ): Promise<T> => {
+    if (!scope) throw new Error("Organization scope unavailable");
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const result = await operation(client);
+      await client.query(
+        `INSERT INTO audit_logs(organization_id,workspace_id,actor_agent_id,action,resource_type,resource_id,metadata)
+         VALUES($1,$2,$3,$4,$5,$6,$7::jsonb)`,
+        [scope.organizationId, scope.workspaceId, agentId, action, resourceType, result.resourceId, JSON.stringify(metadata)]
+      );
+      await client.query("COMMIT");
+      return result.value;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
   };
 
   server.registerTool("organization_get", {
@@ -172,14 +189,16 @@ export function registerOrganizationTools(
     if (!hasScope("organization:manage")) return denied("organization:manage");
     const unavailable = ready(); if (unavailable) return unavailable;
     try {
-      const result = await pool.query(
-        "INSERT INTO workspaces(organization_id,name,slug) VALUES($1,$2,$3) RETURNING id,organization_id,name,slug,created_at",
-        [scope!.organizationId, name, slug]
-      );
-      await audit("organization.workspace.create", "workspace", result.rows[0].id, { slug });
-      return ok({ created: true, workspace: result.rows[0] });
-    } catch (error) {
-      return failed(error instanceof Error ? error.message : "Workspace creation failed");
+      const workspace = await auditedTransaction("organization.workspace.create", "workspace", { slug }, async client => {
+        const result = await client.query(
+          "INSERT INTO workspaces(organization_id,name,slug) VALUES($1,$2,$3) RETURNING id,organization_id,name,slug,created_at",
+          [scope!.organizationId, name, slug]
+        );
+        return { value: result.rows[0], resourceId: result.rows[0].id };
+      });
+      return ok({ created: true, workspace });
+    } catch {
+      return failed("Workspace creation failed; no changes were committed.");
     }
   });
 
@@ -209,17 +228,19 @@ export function registerOrganizationTools(
     if (!hasScope("organization:manage")) return denied("organization:manage");
     const unavailable = ready(); if (unavailable) return unavailable;
     try {
-      const result = await pool.query(
-        `INSERT INTO projects(workspace_id,name,slug,description)
-         SELECT id,$2,$3,$4 FROM workspaces WHERE id=$1 AND organization_id=$5
-         RETURNING id,workspace_id,name,slug,description,created_at`,
-        [workspace_id, name, slug, description ?? null, scope!.organizationId]
-      );
-      if (!result.rowCount) return failed("Workspace not found in this organization");
-      await audit("organization.project.create", "project", result.rows[0].id, { workspace_id, slug });
-      return ok({ created: true, project: result.rows[0] });
-    } catch (error) {
-      return failed(error instanceof Error ? error.message : "Project creation failed");
+      const project = await auditedTransaction("organization.project.create", "project", { workspace_id, slug }, async client => {
+        const result = await client.query(
+          `INSERT INTO projects(workspace_id,name,slug,description)
+           SELECT id,$2,$3,$4 FROM workspaces WHERE id=$1 AND organization_id=$5
+           RETURNING id,workspace_id,name,slug,description,created_at`,
+          [workspace_id, name, slug, description ?? null, scope!.organizationId]
+        );
+        if (!result.rowCount) throw new Error("Workspace not found in this organization");
+        return { value: result.rows[0], resourceId: result.rows[0].id };
+      });
+      return ok({ created: true, project });
+    } catch {
+      return failed("Project creation failed; no changes were committed.");
     }
   });
 
@@ -232,20 +253,26 @@ export function registerOrganizationTools(
   }, async ({ agent_id, project_id }) => {
     if (!hasScope("organization:manage")) return denied("organization:manage");
     const unavailable = ready(); if (unavailable) return unavailable;
-    const result = await pool.query(
-      `UPDATE agents a SET project_id=p.id
-         FROM projects p JOIN workspaces target_w ON target_w.id=p.workspace_id
-        WHERE a.id=$1 AND p.id=$2 AND target_w.organization_id=$3
-          AND EXISTS (
-            SELECT 1 FROM projects current_p
-            JOIN workspaces current_w ON current_w.id=current_p.workspace_id
-            WHERE current_p.id=a.project_id AND current_w.organization_id=$3
-          )
-        RETURNING a.id,a.display_name,a.project_id`,
-      [agent_id, project_id, scope!.organizationId]
-    );
-    if (!result.rowCount) return failed("Agent or target project not found in this organization");
-    await audit("organization.agent.assign_project", "agent", agent_id, { project_id });
-    return ok({ assigned: true, agent: result.rows[0] });
+    try {
+      const agent = await auditedTransaction("organization.agent.assign_project", "agent", { project_id }, async client => {
+        const result = await client.query(
+          `UPDATE agents a SET project_id=p.id
+             FROM projects p JOIN workspaces target_w ON target_w.id=p.workspace_id
+            WHERE a.id=$1 AND p.id=$2 AND target_w.organization_id=$3
+              AND EXISTS (
+                SELECT 1 FROM projects current_p
+                JOIN workspaces current_w ON current_w.id=current_p.workspace_id
+                WHERE current_p.id=a.project_id AND current_w.organization_id=$3
+              )
+            RETURNING a.id,a.display_name,a.project_id`,
+          [agent_id, project_id, scope!.organizationId]
+        );
+        if (!result.rowCount) throw new Error("Agent or target project not found in this organization");
+        return { value: result.rows[0], resourceId: agent_id };
+      });
+      return ok({ assigned: true, agent });
+    } catch {
+      return failed("Agent assignment failed; no changes were committed.");
+    }
   });
 }
