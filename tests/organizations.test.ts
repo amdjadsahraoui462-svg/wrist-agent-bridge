@@ -39,6 +39,18 @@ function setup(options: { failAudit?: boolean; deleteRows?: number; allowed?: bo
 
 function isError(result: any) { return result.isError === true; }
 
+test("agent credentials cannot transfer organization ownership", async () => {
+  const state = setup();
+  const result = await state.handlers.get("organization_upsert_member")!({
+    email: "new-owner@example.test",
+    display_name: "New Owner",
+    role: "owner"
+  });
+  assert.equal(isError(result), true);
+  assert.equal(state.calls.length, 0);
+  assert.equal(state.released, false);
+});
+
 test("member removal and audit event commit in one transaction", async () => {
   const state = setup();
   const result = await state.handlers.get("organization_remove_member")!({ user_id: "11111111-1111-4111-8111-111111111111" });
