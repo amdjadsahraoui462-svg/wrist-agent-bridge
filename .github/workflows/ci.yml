@@ -1,17 +1,40 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, "feat/**"]
   pull_request:
     branches: [main]
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      WRIST_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/wrist_test
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: wrist_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d wrist_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm install
+      - name: Report dependency advisories
+        run: |
+          npm audit --json > npm-audit.json || true
+          node -e 'const a=require("./npm-audit.json"); for (const [name,v] of Object.entries(a.vulnerabilities || {})) console.log(`${v.severity}: ${name} (direct=${v.isDirect}) via ${v.via.map(x => typeof x === "string" ? x : x.name).join(", ")}; fix=${JSON.stringify(v.fixAvailable)}`)'
       - run: npm run typecheck
+      - run: npm run typecheck:credentials
+      - run: npm run typecheck:tests
+      - run: npm test
       - run: npm run build

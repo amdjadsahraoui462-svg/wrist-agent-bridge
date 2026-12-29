@@ -53,7 +53,10 @@ function repoPath(repository: string) {
   return repository.split("/").map(encodeURIComponent).join("/");
 }
 
-export function registerGitHubTools(server: McpServer) {
+export function registerGitHubTools(
+  server: McpServer,
+  hasScope: (required: "github:read" | "github:write") => boolean = () => true
+) {
   server.registerTool("github_list_issues", {
     description: "List issues in the single GitHub repository configured by the WRIST server. Pull requests are excluded. Requires GITHUB_TOKEN and GITHUB_REPOSITORY on the server.",
     inputSchema: {
@@ -61,6 +64,7 @@ export function registerGitHubTools(server: McpServer) {
       limit: z.number().int().min(1).max(50).default(20)
     }
   }, async ({ state, limit }) => {
+    if (!hasScope("github:read")) return { content: [{ type: "text" as const, text: "Missing required credential scope: github:read" }], isError: true };
     try {
       const { repository } = githubConfig();
       const data = await githubRequest(
@@ -83,6 +87,7 @@ export function registerGitHubTools(server: McpServer) {
     description: "Read one issue and its comments from the single GitHub repository configured by the WRIST server.",
     inputSchema: { issue_number: z.number().int().min(1) }
   }, async ({ issue_number }) => {
+    if (!hasScope("github:read")) return { content: [{ type: "text" as const, text: "Missing required credential scope: github:read" }], isError: true };
     try {
       const { repository } = githubConfig();
       const base = `/repos/${repoPath(repository)}/issues/${issue_number}`;
@@ -117,6 +122,7 @@ export function registerGitHubTools(server: McpServer) {
       comment: z.string().min(1).max(10000)
     }
   }, async ({ issue_number, comment }) => {
+    if (!hasScope("github:write")) return { content: [{ type: "text" as const, text: "Missing required credential scope: github:write" }], isError: true };
     try {
       const { repository } = githubConfig();
       const created = await githubRequest(
