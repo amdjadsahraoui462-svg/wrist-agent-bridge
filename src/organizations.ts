@@ -78,11 +78,14 @@ export function registerOrganizationTools(
     inputSchema: {
       email: z.string().email().max(254),
       display_name: z.string().trim().min(1).max(120),
-      role: z.enum(["owner", "admin", "member", "viewer"])
+      role: z.enum(["admin", "member", "viewer"])
     }
   }, async ({ email, display_name, role }) => {
     if (!hasScope("organization:manage")) return denied("organization:manage");
     const unavailable = ready(); if (unavailable) return unavailable;
+    if ((role as string) === "owner") {
+      return failed("Ownership transfer is not available through agent credentials; use a separately authenticated owner-only administrative workflow.");
+    }
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
@@ -105,14 +108,8 @@ export function registerOrganizationTools(
         [scope!.organizationId]
       );
       if (!organization.rowCount) throw new Error("Organization not found");
-      if (role !== "owner" && organization.rows[0].owner_user_id === userId) {
-        throw new Error("Transfer organization ownership before changing the current owner's role");
-      }
-      if (role === "owner") {
-        await client.query(
-          "UPDATE organization_memberships SET role='admin' WHERE organization_id=$1 AND role='owner' AND user_id<>$2",
-          [scope!.organizationId, userId]
-        );
+      if (organization.rows[0].owner_user_id === userId) {
+        throw new Error("The current owner cannot be changed through agent credentials");
       }
       const membership = await client.query(
         `INSERT INTO organization_memberships(organization_id,user_id,role)
@@ -121,9 +118,6 @@ export function registerOrganizationTools(
          RETURNING organization_id,user_id,role,created_at`,
         [scope!.organizationId, userId, role]
       );
-      if (role === "owner") {
-        await client.query("UPDATE organizations SET owner_user_id=$2 WHERE id=$1", [scope!.organizationId, userId]);
-      }
       await client.query(
         `INSERT INTO audit_logs(organization_id,workspace_id,actor_agent_id,action,resource_type,resource_id,metadata)
          VALUES($1,$2,$3,'organization.member.upsert','user',$4,$5::jsonb)`,
