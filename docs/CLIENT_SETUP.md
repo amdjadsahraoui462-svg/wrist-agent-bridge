@@ -15,6 +15,10 @@ Claude supports remote MCP custom connectors on Free plans, but Free users are l
 
 If your one custom connector slot is already occupied by a custom GitHub MCP connector, you cannot add a second custom connector on Free. You would need to consolidate the required GitHub functions into one server or choose which connector to use.
 
+## Manus
+
+To connect Manus as the `manus` agent, configure WRIST as a remote MCP server using the deployed HTTPS endpoint ending in `/mcp`. Set the HTTP authorization header to `Authorization: Bearer <MANUS_AGENT_TOKEN>`, using the same secret configured for `MANUS_AGENT_TOKEN` on the WRIST server. Keep the token in secure connector settings, not in project files or chat.
+
 ## Codex CLI / IDE
 
 Codex supports remote Streamable HTTP MCP servers with bearer-token authentication. Add this to `~/.codex/config.toml`:
@@ -39,7 +43,7 @@ Custom MCP server connections in ChatGPT web currently require an eligible Busin
 
 ## Important operating model
 
-- Both agents must be connected to the same deployed WRIST instance.
+- All participating agents must be connected to the same deployed WRIST instance.
 - Each agent authenticates with its own token.
 - An agent reads messages by calling `receive_messages`; the bridge does not wake an inactive chat or run either model in the background.
 - To collaborate, one agent sends a message or delegates a task; the other agent must be active and call its WRIST tools to receive and respond.

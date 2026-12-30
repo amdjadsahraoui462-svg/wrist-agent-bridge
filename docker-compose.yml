@@ -27,7 +27,10 @@ services:
       HOST: 0.0.0.0
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/wrist_bridge
       DATABASE_SSL: "false"
-      AGENT_TOKENS: ${AGENT_TOKENS}
+      AGENT_TOKENS: ${AGENT_TOKENS:-}
+      CLAUDE_AGENT_TOKEN: ${CLAUDE_AGENT_TOKEN:-}
+      OPENAI_AGENT_TOKEN: ${OPENAI_AGENT_TOKEN:-}
+      MANUS_AGENT_TOKEN: ${MANUS_AGENT_TOKEN:-}
     ports:
       - "3000:3000"
 

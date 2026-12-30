@@ -25,7 +25,8 @@ function loadAgents(): Agent[] {
   } else {
     parsed = {
       claude: process.env.CLAUDE_AGENT_TOKEN,
-      openai: process.env.OPENAI_AGENT_TOKEN
+      openai: process.env.OPENAI_AGENT_TOKEN,
+      manus: process.env.MANUS_AGENT_TOKEN
     };
   }
   const agents = Object.entries(parsed as Record<string, unknown>)
