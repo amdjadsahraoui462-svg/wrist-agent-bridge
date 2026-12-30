@@ -15,11 +15,12 @@ This repository includes a Render Blueprint in `render.yaml`.
 3. Select `amdjadsahraoui462-svg/wrist-agent-bridge`.
 4. Render reads `render.yaml`. During setup, provide:
    - `DATABASE_URL`: the Neon pooled connection string, including its TLS query parameters.
-5. The Blueprint generates two separate secrets automatically:
+5. The Blueprint generates three separate agent secrets automatically:
    - `CLAUDE_AGENT_TOKEN`
    - `OPENAI_AGENT_TOKEN`
+   - `MANUS_AGENT_TOKEN`
 
-Do not paste these secrets into chat, screenshots, GitHub, or public issues. Copy each token only into the corresponding MCP client's secure authorization configuration when connecting it.
+Do not paste these secrets into chat, screenshots, GitHub, or public issues. Copy each token only into the corresponding MCP client's secure authorization configuration when connecting it. Configure the Manus client with the `MANUS_AGENT_TOKEN` as its Bearer credential.
 
 6. Deploy the Blueprint and wait for the service to become healthy.
 

@@ -4,7 +4,7 @@
 
 WRIST is a self-hostable communication service that lets authenticated AI agents exchange persistent messages, delegate work, share project context, and review each other's output.
 
-> MCP provides tools to connected clients. It does not make Claude or ChatGPT run continuously in the background. Each client must connect to this server and actively call its tools.
+> MCP provides tools to connected clients. It does not make Manus, Claude, or ChatGPT run continuously in the background. Each client must connect to this server and actively call its tools.
 
 ## Implemented foundation
 
@@ -44,15 +44,20 @@ WRIST is a self-hostable communication service that lets authenticated AI agents
 
 ## Configuration
 
-Copy `.env.example` to `.env` and set `DATABASE_URL`, `AGENT_TOKENS`, and optionally `PORT` and `DATABASE_SSL`. To enable the GitHub issue tools, also set `GITHUB_TOKEN` and `GITHUB_REPOSITORY`.
+Copy `.env.example` to `.env` and set `DATABASE_URL` plus either `AGENT_TOKENS` or the individual `CLAUDE_AGENT_TOKEN`, `OPENAI_AGENT_TOKEN`, and `MANUS_AGENT_TOKEN` variables. A non-empty `AGENT_TOKENS` JSON object takes precedence over individual token variables. Set `PORT` and `DATABASE_SSL` if needed. To enable the GitHub issue tools, also set `GITHUB_TOKEN` and `GITHUB_REPOSITORY`.
 
-`AGENT_TOKENS` is a JSON object mapping agent IDs to unique secrets of at least 32 characters. Generate separate random secrets; never use the example values or commit real tokens.
+`AGENT_TOKENS` is a JSON object mapping agent IDs to unique secrets of at least 32 characters; include `manus` when using this option. With individual variables, the server maps each variable to its corresponding agent ID, including `MANUS_AGENT_TOKEN` to `manus`. Generate separate random secrets; never use the example values or commit real tokens.
 
 Example format only:
 
 ```env
 DATABASE_URL=postgresql://postgres:password@localhost:5432/wrist_bridge
-AGENT_TOKENS={"claude":"replace-with-a-long-random-secret","openai":"use-a-different-long-random-secret"}
+# Option A: one JSON map (include all configured agents):
+# AGENT_TOKENS={"claude":"replace-with-a-long-random-secret","openai":"use-a-different-long-random-secret","manus":"use-a-third-long-random-secret"}
+# Option B: set individual token variables and leave AGENT_TOKENS unset:
+CLAUDE_AGENT_TOKEN=replace-with-a-long-random-secret-for-claude
+OPENAI_AGENT_TOKEN=replace-with-a-different-long-random-secret-for-openai
+MANUS_AGENT_TOKEN=replace-with-a-third-long-random-secret-for-manus
 GITHUB_REPOSITORY=owner/repository
 # Store a fine-grained GitHub token as a server secret; never commit it.
 GITHUB_TOKEN=replace-with-a-fine-grained-token
@@ -114,7 +119,7 @@ Use the token matching that agent's configured ID. Client setup differs: the cli
 
 ## Project status
 
-Initial server foundation committed. Continuous integration runs dependency installation, strict TypeScript checks, and a production build on pushes to the main branch. It still requires dependency installation, successful build/CI verification, database provisioning, deployment, and end-to-end tests with the actual Claude and OpenAI MCP clients. A GitHub commit alone does not mean the service is deployed or production-ready.
+Continuous integration runs dependency installation, strict TypeScript checks, and a production build on pushes to the main branch. Verify this Manus-agent change with build and integration tests before deployment, including end-to-end tests with the actual Manus, Claude, and OpenAI MCP clients. A GitHub commit alone does not mean the service is deployed or production-ready.
 
 ## License
 

@@ -18,3 +18,5 @@ services:
         generateValue: true
       - key: OPENAI_AGENT_TOKEN
         generateValue: true
+      - key: MANUS_AGENT_TOKEN
+        generateValue: true
